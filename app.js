@@ -170,50 +170,60 @@ const spk=v=>Math.round(60000/v);
 function predictSec(vd,m){let lo=5,hi=900;for(let i=0;i<60;i++){const mid=(lo+hi)/2;if(vdotOf(m,mid*60)>vd)lo=mid;else hi=mid;}return Math.round((lo+hi)/2*60);}
 function paces(s){
  const vd=vdotOf(10000,s.pb10k);
- return {vd,ef:spk(velAt(0.72*vd)),es:spk(velAt(0.64*vd)),thr:spk(velAt(0.88*vd)),int:spk(velAt(0.975*vd)),mp:Math.round(s.target*60/42.195),pred:predictSec(vd,42195),predHM:predictSec(vd,21097.5)};
+ return {vd,ef:345,es:375,thr:280,thr2:285,int:255,int2:270,mp:Math.floor(s.target*60/42.195),pred:predictSec(vd,42195),predHM:predictSec(vd,21097.5)};
 }
 
-/* ================= Marathonplan (Rollen statt fester Tage) =================
-   Q = Qualitätslauf, E = lockerer Lauf, L = Long Run, X = optionaler Lauf */
-const KIND={locker:{t:'Lockerer Lauf',p:2,hard:false},intervall:{t:'Intervalle',p:3,hard:true},tempo:{t:'Tempolauf',p:3,hard:true},longRun:{t:'Long Run',p:4,hard:true},erholung:{t:'Erholungslauf',p:1,hard:false},wettkampf:{t:'Marathon',p:5,hard:true}};
+/* ================= Marathonplan Zürich 2027 (Julians Plan, feste Daten) =================
+   3 Läufe pro Woche: Di Intervalle · Do Z2 oder Tempo/MP · Sa Long Run. Intervalle, Tempo und MP: je 2 km ein- und auslaufen in Z2. */
+const KIND={locker:{t:'Zone-2-Lauf',p:2,hard:false},intervall:{t:'Intervalle',p:3,hard:true},tempo:{t:'Tempolauf',p:3,hard:true},mp:{t:'Marathontempo',p:3,hard:true},longRun:{t:'Long Run',p:4,hard:true},test:{t:'Test / Rennen',p:4,hard:true},erholung:{t:'Erholungslauf',p:1,hard:false},wettkampf:{t:'Marathon',p:5,hard:true}};
 const RUN=(kind,dist,details,opt)=>({type:'run',kind,km:dist,details,opt:!!opt});
 const GYM=t=>({type:'gym',t}),REST={type:'rest'},HYROX={type:'hyrox'};
 const prio=s=>s.type==='run'?(s.opt?0:KIND[s.kind].p):(s.type==='rest'?-1:9);
 const wtr=(d,c)=>weeksBetween(d,c.race);
-const wIdx=(d,c)=>Math.max(0,weeksBetween(c.planStart,d));
-const isRecovery=(d,c)=>wtr(d,c)>3&&wIdx(d,c)>0&&wIdx(d,c)%4===3;
-const clampKm=(v,lo,hi)=>Math.round(Math.min(Math.max(v,lo),hi));
-function longKm(d,c){
- const w=wtr(d,c);
- if(w<1)return 0; if(w===1)return 16; if(w===2)return 22;
- const start=Math.min(c.startLong,32),w0=Math.max(wtr(c.planStart,c),4);
- const p=Math.min(Math.max((w0-w)/Math.max(w0-3,1),0),1);
- let k=start+(32-start)*p; if(isRecovery(d,c))k*=0.75; return Math.round(k);
+/* [Datum, Art, Wert] – I: [Wdh, Meter, Pace s/km, Pause m] · M/T: km im Tempo · Z: km Z2 (+Steigerungen) · L: km Long Run */
+const PLAN_ROWS=[
+ ['2027-01-02','L',14],
+ ['2027-01-05','I',[8,400,255,200]],['2027-01-07','Z',8,4],['2027-01-09','L',16],
+ ['2027-01-12','I',[6,800,260,400]],['2027-01-14','Z',10],['2027-01-16','L',18],
+ ['2027-01-19','I',[5,1000,260,400]],['2027-01-21','M',6],['2027-01-23','L',20],
+ ['2027-01-26','I',[6,400,255,200]],['2027-01-28','Z',8],['2027-01-30','L',15],
+ ['2027-02-02','I',[4,1200,260,400]],['2027-02-04','Z',10],['2027-02-06','L',22],
+ ['2027-02-09','I',[3,1600,265,600]],['2027-02-11','T',6],['2027-02-13','L',24],
+ ['2027-02-16','I',[6,800,255,400]],['2027-02-18','Z',12],['2027-02-20','L',26,'last6'],
+ ['2027-02-23','I',[5,1000,260,400]],['2027-02-25','Z',8],['2027-02-27','HM'],
+ ['2027-03-02','I',[4,1600,265,600]],['2027-03-04','M',10],['2027-03-06','LOC'],
+ ['2027-03-09','I',[3,2000,270,600]],['2027-03-11','Z',12],['2027-03-13','L',30,'mp18'],
+ ['2027-03-16','I',[6,1000,255,400]],['2027-03-18','M',8],['2027-03-20','L',32,'food'],
+ ['2027-03-23','I',[5,1200,260,400]],['2027-03-25','M',10],['2027-03-27','L',25,'last10'],
+ ['2027-03-30','I',[5,1000,260,400]],['2027-04-01','M',6],['2027-04-03','L',18],
+ ['2027-04-06','MI'],['2027-04-08','Z',6,4],['2027-04-10','Z20'],
+ ['2027-04-11','RACE']];
+const PLAN_WEEKS=[['2026-12-28','Start'],['2027-01-04','W1 · Basis'],['2027-01-11','W2'],['2027-01-18','W3'],['2027-01-25','W4 · Entlastung'],['2027-02-01','W5 · Aufbau'],['2027-02-08','W6'],['2027-02-15','W7'],['2027-02-22','W8 · Test'],['2027-03-01','W9 · Spezifisch'],['2027-03-08','W10'],['2027-03-15','W11 · Peak'],['2027-03-22','W12'],['2027-03-29','W13 · Taper'],['2027-04-05','W14 · Rennwoche']];
+const PLAN_MAP={};PLAN_ROWS.forEach(r=>{PLAN_MAP[r[0]]=r;});
+const PLAN_FIRST=PLAN_ROWS[0][0],PLAN_COUNT=PLAN_ROWS.filter(r=>r[1]!=='RACE').length;
+const planWeek=d=>{const k=key(weekStart(d));const w=PLAN_WEEKS.find(x=>x[0]===k);return w?w[1]:'';};
+const Z2='Zone 2, 5:45–6:15 /km – der Puls zählt, die Pace ist Richtwert.';
+function planRun(row,c){
+ const p=c.p,mp=mmss(p.mp),[,t,v,x]=row;
+ if(t==='I'){const [n,m,pc,pa]=v,dist=`${m} m`,kmT=Math.round((4+n*m/1000+(n-1)*pa/1000)*10)/10;
+  return RUN('intervall',kmT,`${n} × ${dist} @ ${mmss(pc)} · P ${pa} m — 2 km einlaufen in Z2, ${n} × ${dist} in ${mmss(pc)} /km, dazwischen ${pa} m locker traben, 2 km auslaufen. Bei Schienbein-Schmerzen auf der Finnenbahn oder als Z2-Lauf.`);}
+ if(t==='M')return RUN('mp',v+4,`${v} km @ MP ${mp} — 2 km einlaufen, ${v} km im Marathontempo ${mp} /km, 2 km auslaufen.`);
+ if(t==='T')return RUN('tempo',v+4,`${v} km Tempo · 4:40–4:45 — 2 km einlaufen, ${v} km in 4:40–4:45 /km, 2 km auslaufen.`);
+ if(t==='Z')return RUN('locker',v,`${v} km Z2${x?` + ${x} Steigerungen`:''} — ${Z2}${x?` Am Schluss ${x} × 100 m Steigerungen.`:''}`);
+ if(t==='Z20')return RUN('locker',3.5,`20 min Z2 + 3 Steigerungen — Vorbelastung vor dem Rennen: 20 min ganz locker, dann 3 × 100 m Steigerungen.`);
+ if(t==='MI')return RUN('mp',7.8,`3 × 1 km @ MP ${mp} · P 400 m — 2 km einlaufen, 3 × 1 km im Marathontempo ${mp} /km mit 400 m Trabpause, 2 km auslaufen.`);
+ if(t==='HM')return RUN('test',21.1,`HM-Test · Ziel ≤ 1:41 — Halbmarathon auf Zeit, Ziel 1:41 oder schneller (4:47 /km). Ein- und auslaufen locker. ≤ 1:41 → 3:30 realistisch, ab 1:43 → Ziel 3:35–3:40 (MP 5:05–5:10).`);
+ if(t==='LOC')return RUN('test',28,`Locarno HM · Pacer < 2:00 — Run The Sun: 4 km einlaufen, Halbmarathon als Pacer unter 2:00, 3 km auslaufen = 28 km.`);
+ if(t==='RACE')return RUN('wettkampf',42.2,`${c.raceName} · Ziel ${hm(c.target)} — Pace ${mp} /km, Halbmarathon bei ca. ${hm(c.target/2)}. Viel Erfolg!`);
+ if(t==='L'){const extra=x==='last6'?['26 km, letzte 6 km @ MP',`Erst Z2, die letzten 6 km im Marathontempo ${mp} /km.`]:x==='mp18'?['30 km, km 18–28 @ MP',`Erst Z2, von km 18 bis 28 im Marathontempo ${mp} /km, dann auslaufen.`]:x==='last10'?['25 km, letzte 10 km @ MP',`Erst Z2, die letzten 10 km im Marathontempo ${mp} /km.`]:x==='food'?['32 km · Verpflegung testen',`${Z2} Gels und Getränke wie am Renntag testen.`]:[`${v} km · Zone 2`,Z2];
+  return RUN('longRun',v,`${extra[0]} — ${extra[1]}`);}
+ return REST;
 }
-function weekRuns(d,c){
- const w=wtr(d,c),p=c.p,easy=`${mmss(p.ef)}–${mmss(p.es)} min/km`,mp=`${mmss(p.mp)} min/km`,thr=`${mmss(p.thr)} min/km`,int=`${mmss(p.int)} min/km`;
- if(w<0)return {E:RUN('erholung',5,'Erholung nach dem Marathon – ganz locker, nur nach Gefühl.'),L:RUN('locker',8,`Locker ${easy}.`)};
- if(w===0)return {Q:RUN('locker',8,`Locker ${easy}, darin 3 × 1 km im Marathontempo ${mp}.`),E:RUN('erholung',5,'Sehr locker, 3 kurze Steigerungen.'),RACE:RUN('wettkampf',42.2,`${c.raceName}! Ziel ${hm(c.target)}, Pace ${mp}.`)};
- if(w===1)return {Q:RUN('tempo',10,`2 km einlaufen, 6 km im Marathontempo ${mp}, 2 km auslaufen.`),E:RUN('locker',8,`Locker ${easy}.`),L:RUN('longRun',16,`Locker ${easy}. Taper: weniger Umfang, mehr Frische.`),X:RUN('erholung',5,'Optional: sehr locker, 4 × 100 m Steigerungen.',true)};
- if(w===2)return {Q:RUN('tempo',13,`2 km einlaufen, 3 × 3 km im Marathontempo ${mp} (1 km Trab), auslaufen.`),E:RUN('locker',10,`Locker ${easy}.`),L:RUN('longRun',22,`Locker ${easy}, letzte 4 km im Marathontempo.`),X:RUN('erholung',6,'Optional: sehr locker.',true)};
- const L=longKm(d,c),k=wIdx(d,c),rec=isRecovery(d,c),late=w<=8;
- let q;
- if(rec)q=RUN('locker',clampKm(L*0.45,6,10),`Entlastungswoche: locker ${easy}, 6 × 100 m Steigerungen.`);
- else if(k%3===1&&!c.shin){const reps=L<24?5:6;q=RUN('intervall',Math.round(reps*0.8+5),`2 km einlaufen, ${reps} × 800 m in ${int} (400 m Trab), 2 km auslaufen. Wenn möglich auf weichem Untergrund – schont die Schienbeine.`);}
- else if(late){const m=Math.min(14,Math.max(6,Math.round(L*0.4)));q=RUN('tempo',m+4,`2 km einlaufen, ${m} km im Marathontempo ${mp}, 2 km auslaufen.`);}
- else{const t=L<20?4:(L<26?6:8);q=RUN('tempo',t+4,`2 km einlaufen, ${t} km im Schwellentempo ${thr}, 2 km auslaufen.`+(k%3===1?' Statt Intervallen, weil das Schienbein zuletzt gemeldet hat.':''));}
- let ld=`Gleichmässig locker ${easy}.`;
- if(late&&L>=24&&!rec&&k%2===0)ld=`Locker ${easy}, die letzten 6 km im Marathontempo ${mp}.`;
- return {Q:q,E:RUN('locker',clampKm(L*0.5,6,12),`Locker ${easy}, Puls Zone 2.`),L:RUN('longRun',L,ld),X:RUN('erholung',clampKm(L*0.3,5,8),'Optional: sehr locker, am Schluss 4 × 100 m Steigerungen.',true)};
-}
-
 /* ================= Wochenplan, Tauschen, Verschieben, Hyrox ================= */
 function basePlan(d,c){
- const i=dayIdx(d),r=weekRuns(d,c),D=c.days;
- if(r.RACE&&key(d)===key(c.race))return r.RACE;
+ const i=dayIdx(d),D=c.days,row=PLAN_MAP[key(d)];
+ if(row)return planRun(row,c);
  if(i===D.A)return GYM('A'); if(i===D.B)return GYM('B');
- for(const role of ['Q','E','L'])if(r[role]&&D[role]===i)return r[role];
- if(D.X>=0&&r.X&&D.X===i)return r.X;
  return REST;
 }
 const effective=(d,c,ov)=>ov[key(d)]||basePlan(d,c);
@@ -221,9 +231,10 @@ const weekDates=d=>{const s=weekStart(d);return [0,1,2,3,4,5,6].map(i=>addDays(s
 const laterDays=d=>weekDates(d).filter(x=>x>sod(d));
 function makeDraft(c,ov){const merged=Object.assign({},ov),updates={};return {get:d=>effective(d,c,merged),set:(d,s)=>{merged[key(d)]=s;updates[key(d)]=s;},updates};}
 const runName=r=>(r.opt?'Optionaler ':'')+KIND[r.kind].t;
-const KSHORT={locker:'Locker',intervall:'Intervall',tempo:'Tempo',longRun:'Long Run',erholung:'Erholung',wettkampf:'Marathon'};
+const KSHORT={locker:'Zone 2',intervall:'Intervall',tempo:'Tempo',mp:'MP',longRun:'Long Run',test:'Test',erholung:'Erholung',wettkampf:'Marathon'};
 function brief(r){
  const d=r.details||'';let m;
+ {const i=d.indexOf(' — ');if(i>=0){let b=d.slice(0,i);const j=b.lastIndexOf('. ');if(j>=0)b=b.slice(j+2);return b;}}
  if(r.kind==='wettkampf')return 'Rennen · Pace '+((/Pace (\d+:\d\d)/.exec(d)||[])[1]||'');
  if((m=/darin (\d+) × (\d+) km im Marathontempo/.exec(d)))return `locker + ${m[1]} × ${m[2]} km MP`;
  if((m=/(\d+) × 800 m in (\d+:\d\d)/.exec(d)))return `${m[1]} × 800 m · ${m[2]}`;
@@ -321,7 +332,7 @@ const half=v=>Math.round(v*2)/2;
 function shinRecent(){const lim=key(addDays(new Date(),-10));return state.runs.filter(r=>r.day>=lim&&r.shin>=3).sort((a,b)=>a.day<b.day?1:-1)[0]||null;}
 function adapt(s,rd,shin){
  const out={s,note:null,changed:false};
- if(s.type==='run'&&s.kind==='intervall'&&shin){out.s=RUN('tempo',s.km,`Statt Intervallen: 2 km einlaufen, ${Math.max(4,Math.round(s.km-5))} km gleichmässig im Schwellentempo, 2 km auslaufen – weicher Untergrund.`,s.opt);out.note=`Schienbein meldete am ${fmtDM(parseKey(shin.day))} ${shin.shin}/10 – heute keine schnellen Intervalle.`;out.changed=true;s=out.s;}
+ if(s.type==='run'&&s.kind==='intervall'&&shin){out.s=RUN('locker',s.km,`${s.km} km Z2 statt Intervalle — Schienbein schonen: locker in Zone 2 – oder die Intervalle auf der Finnenbahn.`,s.opt);out.note=`Schienbein meldete am ${fmtDM(parseKey(shin.day))} ${shin.shin}/10 – heute keine schnellen Intervalle.`;out.changed=true;s=out.s;}
  if(!rd){if(!out.note)out.note='Noch kein Check-in heute – der Plan gilt ohne Anpassung.';return out;}
  const lv=rd.lv,add=n=>{out.note=out.note?out.note+' '+n:n;};
  if(s.type==='rest')return out;
@@ -342,7 +353,7 @@ function adapt(s,rd,shin){
  if(lv==='top'){
   let det=s.details;
   if(s.kind==='locker'||s.kind==='erholung')det+=' Extra möglich: 4 × 100 m Steigerungen.';
-  if(s.kind==='longRun')det+=' Extra möglich: letzte 3 km im Marathontempo.';
+
   out.s=RUN(s.kind,s.km,det,s.opt);add('Top erholt – Plan wie vorgesehen, Extras optional.');
  }
  return out;
@@ -373,7 +384,7 @@ function planTargets(){const v={};MID.forEach(m=>v[m]=0);['A','B'].forEach(t=>tp
    Dieser Datenschlüssel liegt nur «eingepackt» im Speicher:
    – mit einem Schlüssel aus deinem Passwort (PBKDF2-SHA256, 600'000 Runden)
    – optional mit einem Schlüssel aus Face ID (Passkey, WebAuthn-PRF + HKDF-SHA256) */
-const STORE='trainingsplan.v3',OLD2='trainingsplan.v2',OLD1='trainingsplan.v1',FAILS='trainingsplan.fails',ITER=600000;
+const PLAIN='trainingsplan.data',STORE='trainingsplan.v3',OLD2='trainingsplan.v2',OLD1='trainingsplan.v1',FAILS='trainingsplan.fails',ITER=600000;
 const te=new TextEncoder(),td=new TextDecoder();
 const AAD={pw:te.encode('tp|pw|v3'),pk:te.encode('tp|pk|v3'),data:te.encode('tp|data|v3')};
 let state=null,demo=false,dek=null,dekRaw=null,rec=null,storageOK=true,saveT=null,hiddenAt=0,authBusy=false,realState=null;
@@ -391,10 +402,15 @@ function readRaw(k){try{const r=localStorage.getItem(k);return r?JSON.parse(r):n
 const readRec=()=>{const r=readRaw(STORE);if(r&&r.v===3&&r.pw&&r.data)return r;const o=readRaw(OLD2);return o&&o.v===2?o:null;};
 async function flush(){
  clearTimeout(saveT);saveT=null;
- if(demo||!dek||!state||!rec)return;
- try{rec.data=await sealData(state);localStorage.setItem(STORE,JSON.stringify(rec));storageOK=true;}catch(e){storageOK=false;}
+ if(demo||!state)return;
+ try{localStorage.setItem(PLAIN,JSON.stringify(state));storageOK=true;}catch(e){storageOK=false;}
 }
-function save(){if(demo||!dek)return;clearTimeout(saveT);saveT=setTimeout(flush,300);}
+function save(){if(demo)return;clearTimeout(saveT);saveT=setTimeout(flush,300);}
+/* Alte verschlüsselte Daten einmalig übernehmen, danach nur noch normal speichern */
+async function finishMigration(){
+ dek=null;if(dekRaw)dekRaw.fill(0);dekRaw=null;rec=null;await flush();
+ if(storageOK)try{[STORE,OLD2,OLD1,FAILS].forEach(k=>localStorage.removeItem(k));}catch(e){}
+}
 async function newRecord(pw){
  dekRaw=rand(32);dek=await importDek(dekRaw);const salt=rand(16);
  rec={app:'trainingsplan',v:3,pw:Object.assign({kdf:'PBKDF2-SHA256',iter:ITER,salt:toB64(salt)},await wrapKey(await kekFromPw(pw,salt,ITER),dekRaw,AAD.pw)),pk:null,data:null};
@@ -447,13 +463,12 @@ const DRE=/^\d{4}-\d{2}-\d{2}$/,TIDS=['A','B','C'];
 const cs=(v,max)=>typeof v==='string'?v.slice(0,max):'';
 const cn=(v,lo,hi,def)=>{const x=Number(v);return Number.isFinite(x)?Math.min(hi,Math.max(lo,x)):def;};
 const okObj=o=>o&&typeof o==='object'&&!Array.isArray(o);
-const DEFAULT_DAYS={A:0,B:3,Q:1,E:2,L:5,X:4};
-const fresh=()=>({settings:{race:'2027-04-11',raceName:'Zürich Marathon',target:210,pb10k:2741,startLong:16,planStart:key(weekStart(new Date())),days:Object.assign({},DEFAULT_DAYS),lockAfter:0,garmin:'',startW:{}},sessions:[],runs:[],readiness:{},overrides:{},active:null,customEx:[],exMuscles:{},exNotes:{}});
+const DEFAULT_DAYS={A:0,B:2,Q:1,E:3,L:5,X:-1};const GYM_DAYS=[0,2,4,6];
+const fresh=()=>({settings:{race:'2027-04-11',raceName:'Zürich Marathon',target:210,pb10k:2741,startLong:16,planStart:key(weekStart(new Date())),days:Object.assign({},DEFAULT_DAYS),gLast:0,gSeen:0,gKey:'',planV:2,startW:{}},sessions:[],runs:[],readiness:{},overrides:{},active:null,customEx:[],exMuscles:{},exNotes:{}});
 function cleanDays(d){
  const out=Object.assign({},DEFAULT_DAYS);if(!okObj(d))return out;
- const used=new Set();
- for(const r of ['A','B','Q','E','L']){const v=Math.round(cn(d[r],0,6,DEFAULT_DAYS[r]));if(!used.has(v)){out[r]=v;used.add(v);}else return Object.assign({},DEFAULT_DAYS);}
- const x=Math.round(cn(d.X,-1,6,DEFAULT_DAYS.X));out.X=x>=0&&used.has(x)?-1:x;
+ const a=Math.round(cn(d.A,0,6,0)),b=Math.round(cn(d.B,0,6,2));
+ out.A=GYM_DAYS.includes(a)?a:0;out.B=GYM_DAYS.includes(b)&&b!==out.A?b:GYM_DAYS.find(x=>x!==out.A&&x!==4)||2;
  return out;
 }
 function cleanSession(x){
@@ -475,7 +490,7 @@ function sanitize(o){
  const f=fresh();if(!okObj(o))return f;
  const s=okObj(o.settings)?o.settings:{};
  const sw={};if(okObj(s.startW))Object.keys(s.startW).forEach(k=>{if(EX[k])sw[k]=cn(s.startW[k],0,500,0);});
- f.settings={race:DRE.test(s.race)?s.race:f.settings.race,raceName:cs(s.raceName,60)||f.settings.raceName,target:Math.round(cn(s.target,150,330,210)),pb10k:Math.round(cn(s.pb10k,1800,5400,2741)),startLong:Math.round(cn(s.startLong,8,30,16)),planStart:DRE.test(s.planStart)?s.planStart:f.settings.planStart,days:cleanDays(s.days),lockAfter:[0,60,600].includes(s.lockAfter)?s.lockAfter:0,garmin:cs(s.garmin,1024),packKey:cs(s.packKey,100),startW:sw};
+ f.settings={race:DRE.test(s.race)?s.race:f.settings.race,raceName:cs(s.raceName,60)||f.settings.raceName,target:Math.round(cn(s.target,150,330,210)),pb10k:Math.round(cn(s.pb10k,1800,5400,2741)),startLong:Math.round(cn(s.startLong,8,30,16)),planStart:DRE.test(s.planStart)?s.planStart:f.settings.planStart,days:cleanDays(s.days),gLast:cn(s.gLast,0,4e12,0),gSeen:cn(s.gSeen,0,4e12,0),gKey:/^[A-Za-z0-9_-]{43}$/.test(s.gKey||'')?s.gKey:'',planV:2,packKey:cs(s.packKey,100),startW:sw};
  const cleanM=(a,max)=>Array.isArray(a)?[...new Set(a.filter(x=>MID.includes(x)))].slice(0,max||16):[];
  const seen=new Set();
  f.customEx=(Array.isArray(o.customEx)?o.customEx:[]).slice(0,200).filter(c=>okObj(c)&&/^c[a-z0-9]{1,20}$/.test(c.id)&&!seen.has(c.id)&&seen.add(c.id)&&cs(c.name,60).trim()).map(c=>({id:c.id,name:cs(c.name,60).trim(),code:cs(c.code,60),p:cleanM(c.p,1),s:cleanM(c.s),inc:cn(c.inc,0,20,2.5),c:!!c.c,hidden:!!c.hidden})).filter(c=>c.p.length);
@@ -484,9 +499,9 @@ function sanitize(o){
  if(okObj(o.exNotes))Object.keys(o.exNotes).slice(0,500).forEach(k=>{if(EX[k]&&typeof o.exNotes[k]==='string'&&o.exNotes[k].trim())f.exNotes[k]=cs(o.exNotes[k],200);});
  let i=0;const id=(v,p)=>cs(v,40).replace(/[^\w-]/g,'')||(p+Date.now()+'_'+(i++));
  f.sessions=(Array.isArray(o.sessions)?o.sessions:[]).slice(0,5000).filter(x=>okObj(x)&&TIDS.includes(x.t)).map(x=>({id:id(x.id,'s'),ts:cn(x.ts,0,4e12,Date.now()),t:x.t,dur:Math.round(cn(x.dur,0,86400,0)),sets:(Array.isArray(x.sets)?x.sets:[]).slice(0,300).filter(y=>okObj(y)&&EX[y.ex]).map(y=>({ex:y.ex,n:Math.round(cn(y.n,1,20,1)),w:cn(y.w,0,1000,0),r:Math.round(cn(y.r,0,500,0))}))}));
- f.runs=(Array.isArray(o.runs)?o.runs:[]).slice(0,5000).filter(x=>okObj(x)&&DRE.test(x.day)&&KIND[x.kind]).map(x=>({id:id(x.id,'r'),day:x.day,kind:x.kind,km:cn(x.km,0,500,0),min:cn(x.min,0,6000,0),shin:Math.round(cn(x.shin,0,10,0)),note:cs(x.note,300),ts:cn(x.ts,0,4e12,0)}));
+ f.runs=(Array.isArray(o.runs)?o.runs:[]).slice(0,5000).filter(x=>okObj(x)&&DRE.test(x.day)&&KIND[x.kind]).map(x=>({id:id(x.id,'r'),day:x.day,kind:x.kind,km:cn(x.km,0,500,0),min:cn(x.min,0,6000,0),shin:Math.round(cn(x.shin,0,10,0)),note:cs(x.note,300),ts:cn(x.ts,0,4e12,0),gid:cs(String(x.gid==null?'':x.gid),24).replace(/\D/g,''),hr:Math.round(cn(x.hr,0,250,0))}));
  if(okObj(o.readiness))Object.keys(o.readiness).slice(0,5000).forEach(k=>{const r=o.readiness[k];if(DRE.test(k)&&okObj(r))f.readiness[k]={sleep:cn(r.sleep,0,14,7),bb:Math.round(cn(r.bb,0,100,60)),hrv:Math.round(cn(r.hrv,0,250,0)),rhr:Math.round(cn(r.rhr,0,150,0)),vo2:cn(r.vo2,0,90,0),src:cs(r.src,20)};});
- if(okObj(o.overrides))Object.keys(o.overrides).slice(0,5000).forEach(k=>{const v=cleanSession(o.overrides[k]);if(DRE.test(k)&&v)f.overrides[k]=v;});
+ if(s.planV===2&&okObj(o.overrides))Object.keys(o.overrides).slice(0,5000).forEach(k=>{const v=cleanSession(o.overrides[k]);if(DRE.test(k)&&v)f.overrides[k]=v;});
  f.active=cleanActive(o.active);
  return f;
 }
@@ -537,14 +552,16 @@ function spark(vals){
 }
 function series(field,days,end){const e=end||new Date(),out=[];for(let i=days-1;i>=0;i--){const r=state.readiness[key(addDays(e,-i))];out.push(r&&r[field]>0?r[field]:0);}return out;}
 function lastVal(field){const ks=Object.keys(state.readiness).sort().reverse();for(const k of ks){const v=state.readiness[k][field];if(v>0)return {v,k};}return null;}
-const banner=()=>(demo?`<div class="demo"><span>${dek?'Beispieldaten – hier wird nichts gespeichert.':'Beispieldaten. Richte den Schutz ein, um eigene Daten zu speichern.'}</span><button class="lnk" data-act="clearDemo">${dek?'Zu meinen Daten':'Schutz einrichten'}</button></div>`:'')+(storageOK?'':`<div class="demo"><span>Speichern ist in dieser Ansicht nicht möglich – öffne die App von deinem Homescreen.</span></div>`);
+const banner=()=>(demo?`<div class="demo"><span>Beispieldaten – hier wird nichts gespeichert.</span><button class="lnk" data-act="clearDemo">Zu meinen Daten</button></div>`:'')+(storageOK?'':`<div class="demo"><span>Speichern ist in dieser Ansicht nicht möglich – öffne die App von deinem Homescreen.</span></div>`);
 
 /* ================= Ansicht: Heute ================= */
 function runChips(r,p){
  const easy=(p.ef+p.es)/2,out=[];
- if(['locker','erholung','longRun'].includes(r.kind)){out.push(`${mmss(p.ef)}–${mmss(p.es)} /km`);out.push(`≈ ${hm(r.km*easy/60)}`);}
- if(r.kind==='intervall')out.push(`Intervalle ${mmss(p.int)} /km`);
- if(r.kind==='tempo')out.push(/Marathontempo/.test(r.details)?`Marathontempo ${mmss(p.mp)} /km`:`Schwelle ${mmss(p.thr)} /km`);
+ if(['locker','erholung','longRun'].includes(r.kind)){out.push(`Z2 ${mmss(p.ef)}–${mmss(p.es)} /km`);out.push(`≈ ${hm(r.km*easy/60)}`);}
+ if(r.kind==='intervall')out.push(`Intervalle ${mmss(p.int)}–${mmss(p.int2)} /km`);
+ if(r.kind==='tempo')out.push(`Tempo ${mmss(p.thr)}–${mmss(p.thr2)} /km`);
+ if(r.kind==='mp')out.push(`MP ${mmss(p.mp)} /km`);
+ if(r.kind!=='locker'&&r.kind!=='longRun'&&r.kind!=='erholung'&&r.kind!=='wettkampf'&&r.kind!=='test')out.push('2 km ein / 2 km aus');
  if(r.kind==='wettkampf')out.push(`Pace ${mmss(p.mp)} /km`);
  return out;
 }
@@ -563,9 +580,9 @@ function vToday(){
  const dev=(v,b)=>v>0&&b?`${v>=b?'↑':'↓'} Ø ${Math.round(b)}`:'Ø fehlt';
  const vo2=lastVal('vo2');
  const tiles=`<div class="tiles">${tile('Body Battery',e?e.bb:'–','','bb')}${tile('Schlaf',e?hrs(e.sleep):'–',e?'h':'','sleep')}${tile('HRV',e&&e.hrv?e.hrv:'–',e&&e.hrv?'ms':'','hrv',null,e&&e.hrv?dev(e.hrv,rd.hb):'')}${tile('Ruhepuls',e&&e.rhr?e.rhr:'–',e&&e.rhr?'bpm':'','rhr',null,e&&e.rhr?dev(e.rhr,rd.rb):'')}${tile('VO₂max',vo2?num(vo2.v):'–','','vo2',null,vo2?'am '+fmtDM(parseKey(vo2.k)):'')}<div class="tile"><span>Bereitschaft</span><b class="num">${rd?Math.round(rd.R):'–'}</b><em>${rd?LEVEL[rd.lv].t:'kein Check-in'}</em>${spark([6,5,4,3,2,1,0].map(i=>{const k=key(addDays(today,-i)),x=state.readiness[k];const r=readiness(x,k);return r?r.R:0;}))}</div></div>`;
- const recov=`<section class="card"><div class="chead"><h3>Erholung</h3><button class="lnk" data-act="checkin">${e?'Werte ändern':'Check-in'}</button></div><div class="rec">${ring(rd)}<div>${rd?`<div class="lvl" style="color:${LEVEL[rd.lv].c}">${LEVEL[rd.lv].t} – ${LEVEL[rd.lv].d}</div><p class="mut sm" style="margin:4px 0 0">${e.src==='garmin'?'Von Garmin':'Von Hand eingetragen'}${rd.sH!=null?' · mit HRV':''}${rd.pen?` · Ruhepuls erhöht (−${Math.round(rd.pen)})`:''}</p>`:`<div class="lvl">Noch kein Check-in</div><p class="mut sm" style="margin:4px 0 0">Trag Schlaf und Body Battery ein – das passt das heutige Training an. Mit dem Garmin-Schlüssel kommt das später automatisch.</p><button class="btn accent" style="margin-top:8px" data-act="checkin">Check-in</button>`}</div></div>${tiles}</section>`;
+ const recov=`<section class="card"><div class="chead"><h3>Erholung</h3><button class="lnk" data-act="checkin">${e?'Werte ändern':'Check-in'}</button></div>${(!state.settings.gKey&&(!e||e.src!=='garmin'))?`<button class="btn accent full gbtn" data-act="garminPaste">${I.check} Garmin-Daten übernehmen</button>`:''}<div class="rec">${ring(rd)}<div>${rd?`<div class="lvl" style="color:${LEVEL[rd.lv].c}">${LEVEL[rd.lv].t} – ${LEVEL[rd.lv].d}</div><p class="mut sm" style="margin:4px 0 0">${e.src==='garmin'?'Von Garmin':'Von Hand eingetragen'}${rd.sH!=null?' · mit HRV':''}${rd.pen?` · Ruhepuls erhöht (−${Math.round(rd.pen)})`:''}</p>`:`<div class="lvl">Noch kein Check-in</div><p class="mut sm" style="margin:4px 0 0">Garmin-Werte übernehmen oder von Hand eintragen.</p>`}</div></div>${tiles}</section>`;
  if(!selDay||weekStart(parseKey(selDay)).getTime()!==weekStart(today).getTime())selDay=tk;
- const SHORT={locker:'Locker',intervall:'Interv.',tempo:'Tempo',longRun:'Long',erholung:'Erhol.',wettkampf:'Rennen'};
+ const SHORT={locker:'Z2',intervall:'Interv.',tempo:'Tempo',mp:'MP',longRun:'Long',test:'Test',erholung:'Erhol.',wettkampf:'Rennen'};
  let wkKm=0;
  const days=weekDates(today).map(d=>{const s=effective(d,c,state.overrides),k=key(d),dn=isDone(s,d);if(s.type==='run'&&!s.opt)wkKm+=s.km;
   const tag=s.type==='gym'?`<b>Gym</b><small>${s.t}</small>`:(s.type==='run'?`<b>${s.opt?'opt.':SHORT[s.kind]}</b><small>${num(s.km)} km</small>`:(s.type==='hyrox'?'<b>Hyrox</b>':'<b>Frei</b>'));
@@ -596,27 +613,32 @@ function vGym(){
 function weekBlock(ws,c,title){
  const items=weekDates(ws).map(d=>({d,s:effective(d,c,state.overrides)})).filter(x=>x.s.type==='run'||x.s.type==='hyrox');
  const tot=items.reduce((a,x)=>a+(x.s.type==='run'&&!x.s.opt?x.s.km:0),0),today=sod(new Date());
+ if(!items.length)return `<div class="wkhead"><h3>${title}</h3></div><p class="mut sm">${key(ws)<PLAN_FIRST?'Keine Läufe geplant – dein Marathonplan startet am Sa 2. Jan mit 14 km.':'Keine Läufe geplant.'}</p>`;
  return `<div class="wkhead"><h3>${title}</h3><span class="num">${km(tot)}</span></div><ul class="rlist">${items.map(x=>{const r=x.s,k=key(x.d),can=x.d>=today,hy=r.type==='hyrox',kc=hy?'hyrox':r.kind,done=isDone(r,x.d),tag=can?'button':'div';
   return `<li><${tag} class="rrow kc-${kc}${r.opt?' opt':''}${done?' done':''}"${can?` data-act="dayMenu" data-k="${k}"`:''}><span class="rday"><b>${WD[dayIdx(x.d)]}</b><small>${fmtDM(x.d)}</small></span><span class="rmid"><span class="rpill">${hy?'Hyrox':(r.opt?'Optional':KSHORT[r.kind])}</span><small>${hy?'harte Einheit':esc(brief(r))}${state.overrides[k]?' · geändert':''}</small></span><span class="rkm num">${hy?'':num(r.km)}${hy?'':'<small>km</small>'}${done?`<i class="rok">${I.check}</i>`:''}</span></${tag}></li>`;}).join('')}</ul>`;
 }
 function vRun(){
  const c=ctx(),p=c.p,today=sod(new Date()),days=Math.round((sod(c.race)-today)/DAY),thisW=weekStart(today);
- const weeks=[];for(let d=weekStart(c.planStart);d<=weekStart(c.race)&&weeks.length<60;d=addDays(d,7))weeks.push(d);
- const cols=weeks.map(w=>{const wt=wtr(w,c),L=wt===0?32:longKm(w,c),now=key(w)===key(thisW),race=wt===0,peak=wt===3,h=Math.max(4,L/32*100).toFixed(1),lab=race?'42,2':(now||peak?String(L):'');
-  return `<div class="col ${now?'now':''} ${race?'fin':''} ${isRecovery(w,c)?'rec':''}"><div class="bar" style="height:${h}%"></div>${lab?`<span class="v num" style="bottom:calc(${h}% + 2px)">${lab}</span>`:''}</div>`;}).join('');
- const stairs=weeks.length?`<section class="card"><h3>Long Run bis zum Rennen</h3><div class="stairs" style="grid-template-columns:repeat(${weeks.length},minmax(0,1fr))">${cols}</div><div class="axis"><span>${fmtDM(weeks[0])}</span><span>${esc(c.raceName)} ${fmtDM(c.race)}</span></div></section>`:'';
+ const weeks=PLAN_WEEKS.map(w=>parseKey(w[0]));
+ const lk=w=>Math.max(0,...weekDates(w).map(d=>{const r=PLAN_MAP[key(d)];if(!r)return 0;const x=planRun(r,c);return ['longRun','test','wettkampf'].includes(x.kind)?x.km:0;}));
+ const peakK=Math.max(...weeks.slice(0,-1).map(lk));
+ const cols=weeks.map(w=>{const L=lk(w),now=key(w)===key(thisW),race=key(w)===PLAN_WEEKS[PLAN_WEEKS.length-1][0],h=Math.max(4,Math.min(L,42.2)/42.2*100).toFixed(1),lab=race?'42':(now||L===peakK?String(Math.round(L)):'');
+  return `<div class="col ${now?'now':''} ${race?'fin':''} ${/Entlastung|Taper/.test(planWeek(w))?'rec':''}"><div class="bar" style="height:${h}%"></div>${lab?`<span class="v num" style="bottom:calc(${h}% + 2px)">${lab}</span>`:''}</div>`;}).join('');
+ const stairs=`<section class="card"><h3>Long Run bis zum Rennen</h3><div class="stairs" style="grid-template-columns:repeat(${weeks.length},minmax(0,1fr))">${cols}</div><div class="axis"><span>${fmtDM(parseKey(PLAN_FIRST))}</span><span>${esc(c.raceName)} ${fmtDM(c.race)}</span></div></section>`;
+ const doneN=PLAN_ROWS.filter(r=>r[1]!=='RACE'&&r[0]<=key(today)).filter(r=>{const d=parseKey(r[0]),x=effective(d,c,state.overrides);return x.type==='run'&&isDone(x,d);}).length;
  const rest=weeks.filter(w=>w>addDays(thisW,7));
+ const wt=w=>{const n=planWeek(w);return n?`${n} · ab ${fmtDM(w)}`:`Ab ${fmtDM(w)}`;};
  const recent=state.runs.slice().sort((a,b)=>b.day<a.day?-1:(b.day>a.day?1:b.ts-a.ts)).slice(0,10);
  const gap=(c.target*60-p.pred)/p.pred*100;
- const predTxt=`Prognose <b class="num">${hm(p.pred/60)}</b> · ${gap<-3?'Ziel ambitioniert':(gap>3?'Ziel vorsichtig':'Ziel passt')}`;
- return `<section class="race"><div class="rtop"><div class="big num">${Math.max(0,days)}</div><div><b>${days>=0?'Tage bis zum':'Vorbei:'} ${esc(c.raceName)}</b><p>${fmtLong(c.race)} ${c.race.getFullYear()} · Ziel ${hm(c.target)}</p></div></div><div class="pred">${predTxt}</div></section>
-<div class="paces"><div class="pc"><span>Marathon</span><b class="num">${mmss(p.mp)}</b></div><div class="pc"><span>Locker</span><b class="num">${mmss(p.ef)}–${mmss(p.es)}</b></div><div class="pc"><span>Schwelle</span><b class="num">${mmss(p.thr)}</b></div><div class="pc"><span>Intervalle</span><b class="num">${mmss(p.int)}</b></div></div>
+ const predTxt=`Prognose <span class="num pb">${hm(p.pred/60)}</span> · ${gap<-3?'Ziel ambitioniert':(gap>3?'Ziel vorsichtig':'Ziel passt')}`;
+ return `<section class="race"><div class="rtop"><div class="big num">${Math.max(0,days)}</div><div><b>${days>=0?'Tage bis zum':'Vorbei:'} ${esc(c.raceName)}</b><p>${fmtLong(c.race)} ${c.race.getFullYear()} · Ziel ${hm(c.target)}</p></div></div><div class="pred"><span>${predTxt}</span><span class="pdone">Erledigt <span class="num pb">${doneN}/${PLAN_COUNT}</span></span></div></section>
+<div class="paces"><div class="pc kc-mp"><span>MP</span><b class="num">${mmss(p.mp)}</b></div><div class="pc kc-locker"><span>Zone 2</span><b class="num">${mmss(p.ef)}–${mmss(p.es)}</b></div><div class="pc kc-tempo"><span>Tempo</span><b class="num">${mmss(p.thr)}–${mmss(p.thr2)}</b></div><div class="pc kc-intervall"><span>Intervalle</span><b class="num">${mmss(p.int)}–${mmss(p.int2)}</b></div></div>
 ${stairs}
 <button class="btn pri full" data-act="logRun">${I.pen} Lauf eintragen</button>
-<section class="card">${weekBlock(thisW,c,'Diese Woche')}<div class="klegend"><span class="kc-locker">Locker</span><span class="kc-tempo">Tempo</span><span class="kc-intervall">Intervall</span><span class="kc-longRun">Long Run</span><span class="kc-hyrox">Hyrox</span></div></section>
-<section class="card">${weekBlock(addDays(thisW,7),c,'Nächste Woche')}${rest.length?`<details><summary>Alle Wochen bis zum Rennen</summary>${rest.map(w=>`<div style="margin-top:14px">${weekBlock(w,c,`Ab ${fmtDM(w)}${isRecovery(w,c)?' · Entlastung':''}`)}</div>`).join('')}</details>`:''}</section>
+<section class="card">${weekBlock(thisW,c,planWeek(thisW)?'Diese Woche · '+planWeek(thisW):'Diese Woche')}<div class="klegend"><span class="kc-intervall">Intervall</span><span class="kc-tempo">Tempo</span><span class="kc-mp">MP</span><span class="kc-locker">Zone 2</span><span class="kc-longRun">Long Run</span><span class="kc-test">Test/Rennen</span></div></section>
+<section class="card">${weekBlock(addDays(thisW,7),c,planWeek(addDays(thisW,7))?'Nächste Woche · '+planWeek(addDays(thisW,7)):'Nächste Woche')}${rest.length?`<details><summary>Alle Wochen bis zum Rennen</summary>${rest.map(w=>`<div style="margin-top:14px">${weekBlock(w,c,wt(w))}</div>`).join('')}</details>`:''}</section>
 <section class="card"><h3>Letzte Läufe</h3>${recent.length?`<ul class="runs">${recent.map(r=>`<li><div class="rlog"><b>${WD[dayIdx(parseKey(r.day))]}</b><div>${esc(KIND[r.kind].t)} · ${fmtDM(parseKey(r.day))}<small>${r.min?`${Math.round(r.min)} min · ${mmss(Math.round(r.min*60/r.km))} /km`:'ohne Zeit'}${r.shin?` · Schienbein ${r.shin}/10`:''}${r.note?' · '+esc(r.note):''}</small></div><span class="k num">${km(r.km)}<button class="del" data-act="delRun" data-id="${esc(r.id)}" aria-label="Lauf löschen">${I.x}</button></span></div></li>`).join('')}</ul>`:'<p class="empty">Noch keine Läufe eingetragen.</p>'}</section>
-<details class="card"><summary>So rechnet die App die Tempi</summary><div class="formula"><p>Aus deiner 10-km-Zeit wird die VDOT nach Daniels berechnet: VO₂ = −4,60 + 0,182258·v + 0,000104·v² (v in m/min), Anteil %VO₂max = 0,8 + 0,1894·e^(−0,01278·t) + 0,2990·e^(−0,1933·t) (t in min), VDOT = VO₂ ÷ %VO₂max = <b>${num(Math.round(p.vd*10)/10)}</b>.</p><p>Tempi = Geschwindigkeit bei einem Anteil der VDOT: locker 64–72 %, Schwelle 88 %, Intervalle 97,5 %. Marathontempo = Zielzeit ÷ 42,195 km.</p></div></details>`;
+<details class="card"><summary>Regeln aus deinem Plan</summary><div class="formula"><p><b>Tempi:</b> Intervalle 4:15–4:30, Tempo 4:40–4:45, MP = Zielzeit ÷ 42,195 km = ${mmss(p.mp)}, Zone 2 und Long Run 5:45–6:15 /km. Zone 2 = Garmin-Pulszone 2, Plaudertempo – der Puls zählt.</p><p><b>Intervalle, Tempo und MP:</b> je 2 km ein- und auslaufen in Z2 (in den Kilometern eingerechnet).</p><p><b>Schienbein schonen:</b> Wadenheben und Fussheber im Gym. Meldest du nach einem Lauf 3/10 oder mehr, werden Intervalle 10 Tage lang zu Z2-Läufen – oder du machst sie auf der Finnenbahn.</p><p><b>Einheit verschoben?</b> Nie zwei harte Tage am Stück. Im Zweifel die Einheit als Z2-Lauf machen.</p><p><b>HM-Test 27.2.:</b> ≤ 1:41 → 3:30 realistisch. Ab 1:43 → Ziel 3:35–3:40, MP 5:05–5:10 /km.</p><p><b>Prognose:</b> aus der 10-km-Bestzeit nach Daniels (VDOT ${num(Math.round(p.vd*10)/10)}).</p></div></details>`;
 }
 
 /* ================= Ansicht: Statistik ================= */
@@ -690,23 +712,20 @@ function drawProgress(){
 const ROLE_LABEL={A:'Gym A',B:'Gym B',Q:'Qualitätslauf',E:'Lockerer Lauf',L:'Long Run',X:'Optionaler Lauf'};
 function vMore(){
  const s=state.settings,c=ctx(),standalone=(window.navigator.standalone===true)||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
- const roleSel=r=>`<label for="role-${r}"><span>${ROLE_LABEL[r]}</span><select id="role-${r}" data-role="${r}">${r==='X'?`<option value="-1" ${s.days.X<0?'selected':''}>keiner</option>`:''}${WDL.map((n,i)=>`<option value="${i}" ${s.days[r]===i?'selected':''}>${n}</option>`).join('')}</select></label>`;
- const seg=[[0,'sofort'],[60,'1 min'],[600,'10 min']].map(([v,l])=>`<button type="button" data-act="lockAfter" data-v="${v}" aria-pressed="${s.lockAfter===v}">${l}</button>`).join('');
- return `<section class="card"><h3>Wochenrhythmus</h3><p class="mut sm">Welche Einheit an welchem Wochentag liegt. Wählst du einen belegten Tag, tauschen die beiden. Einzelne Tage änderst du direkt in der Wochenleiste.</p><div class="roles">${['A','B','Q','E','L','X'].map(roleSel).join('')}</div></section>
+ const roleSel=r=>`<label for="role-${r}"><span>${ROLE_LABEL[r]}</span><select id="role-${r}" data-role="${r}">${GYM_DAYS.map(i=>`<option value="${i}" ${s.days[r]===i?'selected':''}>${WDL[i]}</option>`).join('')}</select></label>`;
+ return `<section class="card"><h3>Wochenrhythmus</h3><p class="mut sm">Läufe liegen fest nach deinem Marathonplan: Di, Do, Sa. Die Gym-Tage wählst du hier, einzelne Tage änderst du in der Wochenleiste.</p><div class="roles">${['A','B'].map(roleSel).join('')}</div></section>
 <section class="card"><h3>Marathon</h3>
 <label class="field" for="set-rname"><span>Rennen</span><input type="text" id="set-rname" value="${esc(s.raceName)}" maxlength="60"></label>
 <label class="field" for="set-race"><span>Renntag</span><input type="date" id="set-race" value="${esc(s.race)}"></label>
 <div class="step"><span>Zielzeit<br><b class="num">${hm(s.target)}</b></span><div class="btns"><button class="btn line" data-act="target" data-d="-5" aria-label="5 Minuten schneller">−5</button><button class="btn line" data-act="target" data-d="5" aria-label="5 Minuten langsamer">+5</button></div></div>
 <label class="field" for="set-pb"><span>Bestzeit 10 km (mm:ss)</span><input type="text" id="set-pb" inputmode="numeric" value="${mmss(s.pb10k)}"></label>
 <p class="mut sm">Daraus: VDOT ${num(Math.round(c.p.vd*10)/10)}, Prognose Marathon ${hm(c.p.pred/60)}.</p>
-<div class="step"><span>Längster Lauf aktuell<br><b class="num">${km(s.startLong)}</b></span><div class="btns"><button class="btn line" data-act="long" data-d="-1" aria-label="1 km weniger">−1</button><button class="btn line" data-act="long" data-d="1" aria-label="1 km mehr">+1</button></div></div>
-<p class="mut sm">Long Run steigt ab ${fmtDM(parseKey(s.planStart))} linear bis 32 km drei Wochen vor dem Rennen, jede 4. Woche × 0,75, dann 22 km, 16 km, Rennen.</p>
-<button class="btn line full" data-act="restartPlan">Aufbau ab dieser Woche neu starten</button></section>
-<section class="card"><h3>Sicherheit</h3>${dek?`<div class="status ${rec&&rec.pk?'':'off'}"><i></i>Face ID ${rec&&rec.pk?'aktiv':'aus'}</div>`:''}<p class="mut sm" style="margin-top:10px">Sperren, wenn du die App verlässt:</p><div class="seg">${seg}</div>${dek?`<div class="stack">${rec&&rec.pk?`<button class="btn line" data-act="removeFaceId">Face ID ausschalten</button>`:`<button class="btn accent" data-act="enrollFaceId">${I.face} Face ID einschalten</button>`}<button class="btn line" data-act="lock">${I.lock} Jetzt sperren</button><button class="btn line" data-act="changePw">Passwort ändern</button></div>`:`<div class="stack"><button class="btn accent" data-act="clearDemo">Schutz einrichten</button></div>`}<div class="formula"><p>Alle Daten sind mit einem zufälligen 256-Bit-Schlüssel AES-GCM-verschlüsselt. Dieser liegt nur eingepackt im Speicher: mit deinem Passwort (PBKDF2-SHA256, 600'000 Runden) und – falls aktiv – mit Face ID (Passkey, PRF + HKDF).</p><p>Wer die Webseite öffnet, bekommt eine leere App. Die App sendet keine Daten an fremde Server.</p></div></section>
+<p class="mut sm">Nach dem HM-Test am 27.2.: ≤ 1:41 → Ziel 3:30 lassen. Ab 1:43 → Ziel auf 3:35–3:40 stellen, das Marathontempo passt sich an.</p></section>
+<section class="card"><h3>Datenschutz</h3><p class="sm">Deine Daten liegen nur auf diesem iPhone, im Speicher dieser App. Wer die Webseite öffnet, bekommt eine leere App. Geschützt sind sie durch die Sperre deines iPhones. Die App sendet nichts an fremde Server.</p></section>
 <section class="card"><h3>Bilder von update Fitness</h3><div class="status ${PACK?'':'off'}"><i></i>${PACK?`${Object.keys(PACK).length} Übungen mit Bildern`:(packBusy?'wird geladen …':(s.packKey?esc(packErr||'nicht geladen'):'nicht eingerichtet'))}</div><p class="sm mut">Die Bilder liegen verschlüsselt im App-Ordner, damit sie auf GitHub nicht öffentlich sind. Mit dem Schlüssel entsperrst du sie auf diesem iPhone.</p>${s.packKey?`<div class="stack"><button class="btn line" data-act="delPack">Schlüssel entfernen</button></div>`:''}<label class="field" for="set-pack"><span>${s.packKey?'Neuen Schlüssel eintragen':'Schlüssel für das Bilderpaket'}</span><input type="password" id="set-pack" autocomplete="off" autocapitalize="off" spellcheck="false" value="" placeholder="Schlüssel einfügen"></label></section>
-<section class="card"><h3>Garmin fēnix 8</h3><div class="status off"><i></i>Noch nicht verbunden</div><p class="sm">Geplant: Schlaf, Body Battery, HRV, Ruhepuls, VO₂max, Stress und deine Läufe automatisch übernehmen. Was der persönliche Schlüssel genau liefert, testen wir, sobald du ihn hast. Bis dahin trägst du die Werte im Check-in ein.</p>${s.garmin?`<p class="sm"><b>Schlüssel gespeichert</b> – verschlüsselt, nur auf diesem iPhone.</p><div class="stack"><button class="btn line" data-act="delGarmin">Schlüssel löschen</button></div>`:''}<label class="field" for="set-garmin"><span>${s.garmin?'Neuen Schlüssel eintragen':'Persönlicher API-Schlüssel'}</span><input type="password" id="set-garmin" autocomplete="off" autocapitalize="off" spellcheck="false" value="" placeholder="${s.garmin?'ersetzt den gespeicherten':'kommt später'}"></label></section>
+<section class="card"><h3>Garmin fēnix 8</h3><div class="status ${s.gLast?'':'off'}"><i></i>${s.gLast?'Garmin-Daten von '+fmtShort(new Date(s.gLast))+' '+new Date(s.gLast).toTimeString().slice(0,5):'Noch keine Garmin-Daten'}</div>${s.gKey?`<p class="sm">Automatisch: GitHub holt deine Daten jede Stunde, die App übernimmt sie beim Öffnen.</p><div class="stack"><button class="btn accent" data-act="gSyncNow">Jetzt aktualisieren</button><button class="btn line" data-act="gAuto">Schlüssel und Anleitung</button><button class="lnk" data-act="gOff">Automatik ausschalten</button></div>`:`<p class="sm">Am bequemsten: GitHub holt deine Garmin-Daten jede Stunde automatisch, verschlüsselt.</p><div class="stack"><button class="btn accent" data-act="gAuto">Automatik einrichten</button><button class="btn line" data-act="garminPaste">Von Kurzbefehl übernehmen</button><button class="lnk" data-act="garminHelp">Anleitung Kurzbefehl</button></div>`}</section>
 <section class="card"><h3>So rechnet die Bereitschaft</h3><div class="formula"><p>S_Schlaf = clamp((h − 4) ÷ 4, 0, 1) × 100</p><p>S_HRV = clamp(50 + 250 × (HRV − Ø7) ÷ Ø7, 0, 100)</p><p>Abzug = max(0, Ruhepuls − Ø7 − 3) × 4</p><p>R = 0,45·BB + 0,30·S_Schlaf + 0,25·S_HRV − Abzug (ohne HRV: 0,6·BB + 0,4·S_Schlaf − Abzug)</p><p><b style="color:var(--bad)">Rot</b> &lt; 35 · <b style="color:var(--warn)">Gelb</b> &lt; 60 · <b style="color:var(--good)">Grün</b> &lt; 80 · <b style="color:var(--top)">Top</b> ab 80</p></div></section>
-<section class="card"><h3>Daten sichern</h3><p class="mut sm">Das Backup ist mit deinem Passwort verschlüsselt (ohne Face ID). Zum Wiederherstellen brauchst du das Passwort, das beim Erstellen galt.</p><div class="stack"><button class="btn line" data-act="copyBackup">Backup kopieren</button>${inViewer?'':'<button class="btn line" data-act="fileBackup">Backup als Datei</button>'}</div>
+<section class="card"><h3>Daten sichern</h3><p class="mut sm">Das Backup enthält alle deine Daten im Klartext. Bewahre es privat auf, zum Beispiel in deinen Dateien auf dem iPhone.</p><div class="stack"><button class="btn line" data-act="copyBackup">Backup kopieren</button>${inViewer?'':'<button class="btn line" data-act="fileBackup">Backup als Datei</button>'}</div>
 <label class="field" for="imp"><span>Backup wiederherstellen</span><textarea id="imp" placeholder="Backup hier einfügen" autocapitalize="off" spellcheck="false"></textarea></label><div class="stack"><button class="btn line" data-act="import">Wiederherstellen</button><button class="btn line" data-act="resetPlan">Alle Tagesänderungen zurücksetzen</button><button class="btn danger" data-act="wipe">Alle Daten löschen</button></div></section>
 <section class="card"><h3>Als App installieren</h3><p class="sm">${standalone?'Läuft als App vom Homescreen.':'In Safari auf Teilen tippen, dann «Zum Home-Bildschirm». Daten nur in der Homescreen-App eintragen – sie hat einen eigenen Speicher.'}</p>${(!demo&&isEmpty(state))?`<button class="btn line full" data-act="showDemo">Beispieldaten ansehen</button>`:''}</section>`;
 }
@@ -722,13 +741,13 @@ function render(){
  ensurePack();
  const today=new Date();
  $('#title').textContent=TITLES[tab];
- $('#subtitle').textContent=tab==='heute'?fmtLong(today):(tab==='gym'?'Training A, B und C':(tab==='laufen'?state.settings.raceName:(tab==='statistik'?'Muskeln, Erholung, Kilometer':'Plan, Sicherheit, Daten')));
+ $('#subtitle').textContent=tab==='heute'?fmtLong(today):(tab==='gym'?'Training A, B und C':(tab==='laufen'?state.settings.raceName:(tab==='statistik'?'Muskeln, Erholung, Kilometer':'Plan, Garmin, Daten')));
  document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
  const fn={heute:vToday,gym:vGym,laufen:vRun,statistik:vStats,mehr:vMore}[tab];
  view.innerHTML=banner()+fn();paintBodies(view);
  if(tab==='statistik')drawProgress();
  backupCache='';
- if(tab==='mehr'&&dek&&!demo&&rec)flush().then(()=>{if(rec&&rec.data)backupCache=JSON.stringify({app:'trainingsplan',v:3,pw:rec.pw,data:rec.data,exported:new Date().toString()});});
+ if(tab==='mehr'&&!demo)backupCache=JSON.stringify({app:'trainingsplan',v:4,exported:new Date().toString(),state});
 }
 function go(t){tab=TITLES[t]?t:'heute';try{if(location.hash.slice(1)!==tab)history.replaceState(null,'','#'+tab);}catch(e){}render();window.scrollTo(0,0);}
 let toastT=null;
@@ -738,7 +757,7 @@ function showModal(html){modal.innerHTML=`<div class="mbox" role="dialog" aria-m
 function closeModal(){modal.hidden=true;modal.innerHTML='';pending=null;}
 function infoBox(title,text){showModal(`<h3>${esc(title)}</h3>${String(text).split('\n').map(l=>`<p>${esc(l)}</p>`).join('')}<div class="mact"><button class="btn pri" data-act="closeModal">OK</button></div>`);}
 function confirmBox(title,text,ok,fn,danger){showModal(`<h3>${esc(title)}</h3><p>${esc(text)}</p><div class="mact"><button class="btn line" data-act="closeModal">Abbrechen</button><button class="btn ${danger?'danger':'pri'}" data-act="okModal">${esc(ok)}</button></div>`);pending=fn;}
-function demoBlock(){confirmBox('Beispieldaten aktiv','Im Beispielmodus wird nichts gespeichert. Jetzt zu deinen eigenen Daten wechseln?',dek?'Zu meinen Daten':'Schutz einrichten',()=>A.clearDemo());}
+function demoBlock(){confirmBox('Beispieldaten aktiv','Im Beispielmodus wird nichts gespeichert. Jetzt zu deinen eigenen Daten wechseln?','Zu meinen Daten',()=>A.clearDemo());}
 function commit(fn){if(!state)return false;if(demo){demoBlock();return false;}fn();save();render();return true;}
 function applyChange(ch){if(commit(()=>{Object.assign(state.overrides,ch.updates);}))infoBox('Plan angepasst',ch.msg);}
 
@@ -1005,7 +1024,8 @@ function showGate(mode,msg){
   gate.innerHTML=`<form class="gbox" id="g-setup"><div class="glogo">${I.lock}</div><h1>Trainingsplan schützen</h1><p>Deine Daten werden auf diesem iPhone mit deinem Passwort verschlüsselt. Danach kannst du Face ID einschalten.</p>${userField}<label class="field" for="g-pw1"><span>Passwort</span><input type="password" id="g-pw1" autocomplete="new-password" autocapitalize="off" spellcheck="false" required></label><p class="sm mut" id="g-strength">Mindestens 6 Zeichen. Empfohlen: 10 und mehr Zeichen oder ein Satz aus mehreren Wörtern.</p><label class="field" for="g-pw2"><span>Passwort wiederholen</span><input type="password" id="g-pw2" autocomplete="new-password" autocapitalize="off" spellcheck="false" required></label><p class="gerr" id="g-err" role="alert">${msg?esc(msg):''}</p><button class="btn pri full" type="submit" id="g-go">Verschlüsseln und starten</button><button class="btn line full" type="button" data-act="setupDemo">Erst Beispieldaten ansehen</button><p class="sm mut">Vergisst du das Passwort, lassen sich die Daten nicht wiederherstellen.</p></form>`;
  }else if(mode==='lock'){
   const r=readRec(),pk=!!(r&&r.v===3&&r.pk);
-  gate.innerHTML=`<form class="gbox" id="g-lock"><div class="glogo">${I.lock}</div><h1>Gesperrt</h1><p>${pk?'Entsperre mit Face ID oder deinem Passwort.':'Gib dein Passwort ein, um deine Trainingsdaten zu entschlüsseln.'}</p>${pk?`<button class="btn accent full" type="button" data-act="faceUnlock" id="g-face">${I.face} Mit Face ID entsperren</button><div class="or">oder mit Passwort</div>`:''}${userField}<label class="field" for="g-pw"><span>Passwort</span><input type="password" id="g-pw" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label><p class="gerr" id="g-err" role="alert">${msg?esc(msg):''}</p><button class="btn ${pk?'line':'pri'} full" type="submit" id="g-go">Entsperren</button><button class="lnk" type="button" data-act="forgot">Passwort vergessen?</button></form>`;
+  gate.innerHTML=`<form class="gbox" id="g-lock"><div class="glogo">${I.lock}</div><h1>Ein letztes Mal entsperren</h1><p>Die App-Sperre ist abgeschaltet. Entsperre noch einmal, damit deine Daten übernommen werden. Danach fragt die App nie mehr nach Face ID oder Passwort.</p>${pk?`<button class="btn accent full" type="button" data-act="faceUnlock" id="g-face">${I.face} Mit Face ID entsperren</button><div class="or">oder mit Passwort</div>`:''}${userField}<label class="field" for="g-pw"><span>Passwort</span><input type="password" id="g-pw" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label><p class="gerr" id="g-err" role="alert">${msg?esc(msg):''}</p><button class="btn ${pk?'line':'pri'} full" type="submit" id="g-go">Entsperren</button><button class="lnk" type="button" data-act="forgot">Passwort vergessen?</button></form>`;
+  const fb=gate.querySelector('[data-act=forgot]');if(fb)fb.remove();gate.querySelector('form').insertAdjacentHTML('beforeend','<button class="lnk" type="button" data-act="freshStart">Alte Daten verwerfen und neu beginnen</button>');
  }else{
   gate.innerHTML=`<div class="gbox"><div class="glogo">${I.lock}</div><h1>Nicht sicher geöffnet</h1><p>Die Verschlüsselung ist nur über eine sichere Verbindung (https) verfügbar. Öffne die App über ihre https-Adresse oder vom Homescreen.</p></div>`;
  }
@@ -1015,7 +1035,7 @@ function hideGate(){gate.hidden=true;gate.innerHTML='';document.body.classList.r
 function busy(on,txt){const b=$('#g-go');if(b){b.disabled=on;if(txt)b.textContent=txt;}}
 const getFails=()=>{try{const f=JSON.parse(localStorage.getItem(FAILS)||'{}');return {n:f.n|0,until:+f.until||0};}catch(e){return {n:0,until:0};}};
 const setFails=(n,until)=>{try{if(n)localStorage.setItem(FAILS,JSON.stringify({n,until}));else localStorage.removeItem(FAILS);}catch(e){}};
-function afterUnlock(){setFails(0,0);hideGate();render();if(state.active)openLogger();}
+async function afterUnlock(){setFails(0,0);await finishMigration();hideGate();go(tab);toast('Fertig – die App fragt nie mehr nach Face ID');if(state.active)openLogger();}
 async function doSetup(){
  const p1=$('#g-pw1').value,p2=$('#g-pw2').value,err=$('#g-err');
  if(p1.length<6){err.textContent='Bitte mindestens 6 Zeichen.';return;}
@@ -1052,8 +1072,8 @@ async function doFaceUnlock(){
  try{const obj=await unlockWithFaceId();state=sanitize(obj);demo=false;realState=null;afterUnlock();}
  catch(e){if(err)err.textContent=e&&e.name==='NotAllowedError'?'Face ID abgebrochen. Nochmals versuchen oder Passwort nutzen.':'Face ID hat nicht geklappt – bitte Passwort nutzen.';if(b)b.disabled=false;}
 }
-async function lock(){await flush();dropPack();if(dekRaw)dekRaw.fill(0);dek=null;dekRaw=null;rec=null;state=null;realState=null;demo=false;backupCache='';hiddenAt=0;showGate('lock');}
-function wipeAll(){dropPack();try{[STORE,OLD2,OLD1,FAILS].forEach(k=>localStorage.removeItem(k));}catch(e){}if(dekRaw)dekRaw.fill(0);dek=null;dekRaw=null;rec=null;state=null;realState=null;demo=false;showGate('setup');}
+
+function wipeAll(){dropPack();try{[PLAIN,STORE,OLD2,OLD1,FAILS].forEach(k=>localStorage.removeItem(k));}catch(e){}if(dekRaw)dekRaw.fill(0);dek=null;dekRaw=null;rec=null;realState=null;demo=false;state=fresh();flush();hideGate();go('heute');toast('Alle Daten gelöscht');}
 async function doChangePw(){
  const p1=$('#pw-n1').value,p2=$('#pw-n2').value,err=$('#pw-err');
  if(p1.length<6){err.textContent='Bitte mindestens 6 Zeichen.';return;}
@@ -1073,6 +1093,130 @@ async function doImportPw(){
 }
 function askReplace(obj){confirmBox('Backup wiederherstellen?','Deine aktuellen Daten auf diesem Gerät werden ersetzt.','Wiederherstellen',async()=>{obj.active=null;state=obj;await flush();render();toast('Backup wiederhergestellt');},true);}
 
+/* ================= Garmin über iPhone-Kurzbefehl =================
+   Der Kurzbefehl ruft die Garmin Personal API auf (Safari darf das wegen CORS nicht)
+   und kopiert die Antworten, je mit «@@@<URL>» davor, in die Zwischenablage. */
+const GAPI='https://personal.connectapi.garmin.com';
+function jsonObjs(t){
+ t=String(t||'').trim();if(!t)return [];
+ try{const v=JSON.parse(t);return Array.isArray(v)?v:[v];}catch(e){}
+ const out=[];let d=0,st=-1,q=false,esc2=false;
+ for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(esc2)esc2=false;else if(c==='\\')esc2=true;else if(c==='"')q=false;continue;}
+  if(c==='"'){q=true;continue;}
+  if(c==='{'){if(d===0)st=i;d++;}else if(c==='}'&&d>0){d--;if(d===0&&st>=0){try{out.push(JSON.parse(t.slice(st,i+1)));}catch(e){}st=-1;}}}
+ return out;
+}
+function gFind(o,keys,lo,hi){
+ const q=[o],seen=new Set();let n=0;
+ for(const k of keys){q.length=0;q.push(o);seen.clear();n=0;
+  while(q.length&&n<5000){const x=q.shift();n++;if(!x||typeof x!=='object'||seen.has(x))continue;seen.add(x);
+   if(!Array.isArray(x)&&Object.prototype.hasOwnProperty.call(x,k)){const v=Number(x[k]);if(Number.isFinite(v)&&v>=lo&&v<=hi)return v;}
+   for(const v of Object.values(x))if(v&&typeof v==='object')q.push(v);}}
+ return null;
+}
+function parseGarmin(txt){
+ const t=String(txt||'');if(t.length>3000000||t.indexOf('@@@')<0)return null;
+ const sec={sleep:[],hrv:[],sum:[],act:[]};let day=null;
+ t.split('@@@').slice(1).forEach(part=>{
+  const nl=part.search(/\s/),url=(nl<0?part:part.slice(0,nl)).trim(),body=nl<0?'':part.slice(nl);
+  if(url.indexOf(GAPI+'/')!==0)return;
+  const dm=/(\d{4}-\d{2}-\d{2})/.exec(url);if(dm&&!day)day=dm[1];
+  const k=/dailySleep/.test(url)?'sleep':(/\/hrv-service\//.test(url)?'hrv':(/usersummary\/daily/.test(url)?'sum':(/activitylist-service/.test(url)?'act':null)));
+  if(k)sec[k]=sec[k].concat(jsonObjs(body));
+ });
+ const all=[].concat(sec.sleep,sec.hrv,sec.sum);
+ const r={day:DRE.test(day||'')?day:key(new Date())};
+ const sl=gFind(sec.sleep,['sleepTimeSeconds'],0,16*3600);if(sl!=null)r.sleep=Math.round(sl/36)/100;
+ const hv=gFind(sec.hrv,['lastNightAvg','lastNight'],5,250);r.hrv=hv!=null?hv:gFind(sec.sleep,['avgOvernightHrv'],5,250);
+ r.rhr=gFind([].concat(sec.sum,sec.sleep),['restingHeartRate','restingHeartRateValue'],25,130);
+ r.bb=gFind(all,['bodyBatteryAtWakeTime','bodyBatteryHighestValue'],0,100);
+ const runs=[];let vo2=null;
+ sec.act.forEach(a=>{if(!okObj(a))return;const ty=String((a.activityType&&a.activityType.typeKey)||'');if(!/run/i.test(ty))return;
+  const id=String(a.activityId==null?'':a.activityId).replace(/\D/g,'');const st=String(a.startTimeLocal||'');const d=st.slice(0,10);
+  const km=Number(a.distance)/1000,min=Number(a.duration||a.movingDuration)/60;
+  if(!id||!DRE.test(d)||!(km>0.3)||!(km<100))return;
+  if(vo2==null&&Number(a.vO2MaxValue)>20&&Number(a.vO2MaxValue)<90)vo2=Number(a.vO2MaxValue);
+  runs.push({gid:id,day:d,km:Math.round(km*100)/100,min:Number.isFinite(min)?Math.round(min*10)/10:0,hr:Math.round(cn(a.averageHR,0,250,0)),name:cs(a.activityName,60)});});
+ r.vo2=vo2;r.runs=runs;
+ r.ok=r.sleep!=null||r.hrv!=null||r.rhr!=null||r.bb!=null||runs.length>0;
+ return r;
+}
+/* Übernimmt {days:{datum:{sleep,hrv,rhr,bb}},vo2,runs:[]} – von Hand eingetragene Tage bleiben */
+function mergeGarmin(g){
+ let nRun=0,nDay=0;const lim=key(addDays(new Date(),-21));
+ Object.keys(g.days||{}).filter(d=>DRE.test(d)&&d>=lim).sort().forEach(d=>{const v=g.days[d]||{},old=state.readiness[d];
+  if(old&&old.src==='manuell')return;
+  const has=['sleep','bb','hrv','rhr'].some(k=>Number.isFinite(v[k]));if(!has)return;
+  const o=old||{};const e={sleep:Number.isFinite(v.sleep)?cn(v.sleep,0,14,7):(o.sleep!=null?o.sleep:7),bb:Number.isFinite(v.bb)?Math.round(cn(v.bb,0,100,60)):(o.bb!=null?o.bb:60),hrv:Number.isFinite(v.hrv)?Math.round(cn(v.hrv,0,250,0)):(o.hrv||0),rhr:Number.isFinite(v.rhr)?Math.round(cn(v.rhr,0,150,0)):(o.rhr||0),vo2:o.vo2||0,src:'garmin'};
+  if(!old||JSON.stringify(old)!==JSON.stringify(e)){state.readiness[d]=e;nDay++;}});
+ const tk=key(new Date());if(Number.isFinite(g.vo2)&&g.vo2>20&&g.vo2<90&&state.readiness[tk]&&state.readiness[tk].vo2!==g.vo2){state.readiness[tk].vo2=g.vo2;nDay++;}
+ (Array.isArray(g.runs)?g.runs:[]).forEach(r0=>{if(!okObj(r0))return;const r={gid:String(r0.gid||'').replace(/\D/g,'').slice(0,24),day:String(r0.day||''),km:cn(r0.km,0,100,0),min:cn(r0.min,0,6000,0),hr:Math.round(cn(r0.hr,0,250,0)),name:cs(r0.name,60)};
+  if(!r.gid||!DRE.test(r.day)||r.day<lim||!(r.km>0.3)||state.runs.some(x=>x.gid===r.gid))return;
+  const twin=state.runs.find(x=>!x.gid&&x.day===r.day&&Math.abs(x.km-r.km)<=Math.max(0.6,r.km*0.15));
+  if(twin){twin.gid=r.gid;if(!twin.min&&r.min)twin.min=r.min;twin.hr=r.hr;return;}
+  const sd=effective(parseKey(r.day),ctx(),state.overrides);
+  state.runs.push({id:'g'+r.gid,day:r.day,kind:sd.type==='run'?sd.kind:'locker',km:Math.round(r.km*100)/100,min:r.min,shin:0,note:r.name,ts:Date.now(),gid:r.gid,hr:r.hr});nRun++;});
+ return {nRun,nDay};
+}
+function applyGarmin(txt){
+ const g=parseGarmin(txt);
+ if(!g){showGarminPaste('Das sind keine Garmin-Daten aus dem Kurzbefehl. Führe zuerst den Kurzbefehl aus.');return;}
+ if(!g.ok){infoBox('Keine Werte erhalten','Garmin hat nichts geliefert. Meist ist der Schlüssel im Kurzbefehl falsch oder abgelaufen. Erstelle auf connect.garmin.com einen neuen und setze ihn im Kurzbefehl ein.');return;}
+ let res={nRun:0};const parts=[];
+ commit(()=>{res=mergeGarmin({days:{[g.day]:{sleep:g.sleep,hrv:g.hrv,rhr:g.rhr,bb:g.bb}},vo2:g.vo2,runs:g.runs});state.settings.gLast=Date.now();});
+ if(g.sleep!=null)parts.push('Schlaf '+hrs(g.sleep)+' h');if(g.hrv!=null)parts.push('HRV '+Math.round(g.hrv));if(g.rhr!=null)parts.push('Ruhepuls '+Math.round(g.rhr));if(g.bb!=null)parts.push('Body Battery '+Math.round(g.bb));
+ if(res.nRun)parts.push(res.nRun===1?'1 Lauf':res.nRun+' Läufe');
+ closeModal();toast(parts.length?'Übernommen: '+parts.join(' · '):'Übernommen');
+ try{navigator.clipboard.writeText('').catch(()=>{});}catch(e){}
+}
+/* ===== Automatisch: GitHub Actions legt garmin.bin (AES-256-GCM) auf die Webseite ===== */
+let gSyncAt=0,gBusy=false;
+async function syncGarmin(force){
+ if(demo||!state||!state.settings.gKey||gBusy)return;
+ if(!force&&Date.now()-gSyncAt<5*60000)return;
+ gBusy=true;gSyncAt=Date.now();
+ try{
+  const r=await fetch('garmin.bin?t='+Date.now(),{cache:'no-store'});
+  if(!r.ok){if(force)infoBox('Noch keine Garmin-Daten','Auf der Webseite liegen noch keine Garmin-Daten. Prüfe auf GitHub unter «Actions», ob der Ablauf «Garmin und Webseite» grün durchläuft.');return;}
+  const o=await r.json();if(!okObj(o)||o.v!==1||typeof o.iv!=='string'||typeof o.ct!=='string')throw new Error('format');
+  const k=await crypto.subtle.importKey('raw',fromB64u(state.settings.gKey),'AES-GCM',false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(o.iv),additionalData:te.encode('tp|garmin|v1')},k,fromB64(o.ct));
+  const g=JSON.parse(new TextDecoder().decode(pt));if(!okObj(g))throw new Error('inhalt');
+  const ts=cn(g.ts,0,4e12,0);
+  if(ts&&ts===state.settings.gSeen&&!force)return;
+  const res=mergeGarmin(g);state.settings.gSeen=ts;state.settings.gLast=ts||Date.now();save();
+  if(res.nDay||res.nRun||force)render();
+  if(res.nRun)toast(res.nRun===1?'Garmin: 1 Lauf eingetragen':`Garmin: ${res.nRun} Läufe eingetragen`);else if(force)toast('Garmin-Daten sind aktuell');
+ }catch(e){if(force)infoBox('Entschlüsseln nicht möglich','Der Schlüssel in GitHub (TP_DATA_KEY) passt nicht zu dem in der App. Kopiere ihn unter Mehr → Garmin nochmals nach GitHub.');}
+ finally{gBusy=false;}
+}
+function fromB64u(s){return fromB64(String(s).replace(/-/g,'+').replace(/_/g,'/'));}
+function newGKey(){return toB64(rand(32)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function gSetup(){
+ const k=state.settings.gKey;
+ showModal(`<h3>Garmin automatisch</h3><p class="sm">GitHub holt deine Garmin-Daten jede Stunde (6–22 Uhr), verschlüsselt sie mit diesem Schlüssel und legt sie auf deine Webseite. Nur diese App kann sie lesen.</p><label class="field" for="gk-show"><span>Daten-Schlüssel für GitHub</span><input id="gk-show" type="text" readonly value="${esc(k)}" autocapitalize="off" spellcheck="false"></label><button class="btn line full" data-act="copyGKey">Schlüssel kopieren</button><ol class="ghelp"><li>GitHub → dein Repository → <b>Settings → Secrets and variables → Actions → New repository secret</b></li><li>Name <code>TP_DATA_KEY</code>, Wert: dieser Schlüssel</li><li>Nochmals <b>New repository secret</b>: Name <code>GARMIN_API_KEY</code>, Wert: dein Garmin-Schlüssel</li><li><b>Settings → Pages</b> → Source: <b>GitHub Actions</b></li><li><b>Actions → Garmin und Webseite → Run workflow</b></li></ol><div class="mact"><button class="btn pri" data-act="closeModal">Fertig</button></div>`);
+}
+function showGarminPaste(msg){showModal(`<h3>Garmin-Daten einfügen</h3><p class="sm">${esc(msg||'Die Zwischenablage liess sich nicht lesen. Tippe ins Feld, dann «Einsetzen».')}</p><label class="field" for="gm-txt"><span>Daten aus dem Kurzbefehl</span><textarea id="gm-txt" autocapitalize="off" spellcheck="false" placeholder="Hier einsetzen"></textarea></label><div class="mact"><button class="btn line" data-act="closeModal">Abbrechen</button><button class="btn pri" data-act="garminApply">Übernehmen</button></div>`);}
+function garminHelp(){
+ const urls=[`${GAPI}/sleep-service/sleep/dailySleep?date=TAG`,`${GAPI}/hrv-service/hrv/TAG`,`${GAPI}/usersummary-service/usersummary/daily?calendarDate=TAG`,`${GAPI}/activitylist-service/activities/search/activities?start=0&limit=10`];
+ const st=(n,t,d)=>`<li><b>${t}</b>${d?`<br><span class="sm">${d}</span>`:''}</li>`;
+ showModal(`<h3>Kurzbefehl einrichten</h3><p class="sm mut">Einmalig, ca. 10 Minuten. App «Kurzbefehle» → + → Aktionen in dieser Reihenfolge hinzufügen:</p><ol class="ghelp">
+${st(1,'Text','Deinen Garmin-API-Schlüssel einsetzen.')}
+${st(2,'Variable festlegen','Name: Key')}
+${st(3,'Inhalte von URL abrufen',`URL: <code>${GAPI}/personalapitoken-service/personal-api/personal-api-key/token</code><br>Methode: POST · Header: <code>Authorization</code> = <code>ApiKey </code> + Variable Key`)}
+${st(4,'Variable festlegen','Name: Token')}
+${st(5,'Datum formatieren','Datum: Aktuelles Datum · Format: Eigenes · <code>yyyy-MM-dd</code>')}
+${st(6,'Variable festlegen','Name: Tag')}
+${st(7,'Liste','Diese 4 Zeilen, statt TAG jeweils die Variable Tag einsetzen:<br>'+urls.map(u=>`<code>${esc(u)}</code>`).join('<br>'))}
+${st(8,'Wiederholen mit jedem Objekt','in Liste')}
+${st(9,'Inhalte von URL abrufen','URL: Wiederholungsobjekt · Methode: GET · Header: <code>Authorization</code> = <code>Bearer </code> + Variable Token')}
+${st(10,'Text','<code>@@@</code> + Wiederholungsobjekt, neue Zeile, dann Inhalte von URL')}
+${st(11,'Ende Wiederholen → Text kombinieren','Wiederholungsergebnisse · Trennzeichen: Neue Zeile')}
+${st(12,'In Zwischenablage kopieren','')}
+${st(13,'Mitteilung anzeigen','«Garmin-Daten kopiert»')}
+</ol><p class="sm">Dann unter <b>Automation → Tageszeit</b> z. B. 7:30 täglich wählen, «Sofort ausführen» und diesen Kurzbefehl. Danach öffnest du die App und tippst auf «Garmin-Daten übernehmen».</p><div class="mact"><button class="btn line" data-act="copyGUrls">URLs kopieren</button><button class="btn pri" data-act="closeModal">OK</button></div>`);
+}
 /* ================= Aktionen ================= */
 const today0=()=>sod(new Date());
 const A={
@@ -1125,29 +1269,34 @@ const A={
  swapEx:d=>picker('swap',+d.ii),
  addEx:()=>picker('add',null),
  okModal:()=>{const f=pending;closeModal();if(f)f();},
- clearDemo:()=>{if(dek&&realState){state=realState;realState=null;demo=false;render();}else{demo=false;state=null;showGate(readRec()?'lock':'setup');}},
+ clearDemo:()=>{demo=false;if(realState){state=realState;realState=null;}else{const p=readRaw(PLAIN);state=okObj(p)?sanitize(p):fresh();}go('heute');},
+ garminPaste:async()=>{if(demo){demoBlock();return;}let t='';try{if(navigator.clipboard&&navigator.clipboard.readText)t=await navigator.clipboard.readText();}catch(e){}if(t&&t.indexOf('@@@')>=0)applyGarmin(t);else showGarminPaste(t?'In der Zwischenablage sind keine Garmin-Daten. Führe zuerst den Kurzbefehl aus oder setze die Daten hier ein.':'');},
+ garminApply:()=>{const v=($('#gm-txt')||{}).value||'';applyGarmin(v);},
+ garminHelp:()=>garminHelp(),
+ copyGUrls:()=>{const u=[`${GAPI}/personalapitoken-service/personal-api/personal-api-key/token`,`${GAPI}/sleep-service/sleep/dailySleep?date=TAG`,`${GAPI}/hrv-service/hrv/TAG`,`${GAPI}/usersummary-service/usersummary/daily?calendarDate=TAG`,`${GAPI}/activitylist-service/activities/search/activities?start=0&limit=10`].join('\n');try{navigator.clipboard.writeText(u).then(()=>toast('URLs kopiert'),()=>toast('Kopieren nicht möglich'));}catch(e){toast('Kopieren nicht möglich');}},
+ gAuto:()=>{if(demo){demoBlock();return;}if(!state.settings.gKey)commit(()=>{state.settings.gKey=newGKey();});gSetup();},
+ copyGKey:()=>{try{navigator.clipboard.writeText(state.settings.gKey).then(()=>toast('Schlüssel kopiert'),()=>toast('Kopieren nicht möglich – Feld antippen und kopieren'));}catch(e){toast('Kopieren nicht möglich');}},
+ gSyncNow:()=>syncGarmin(true),
+ gOff:()=>confirmBox('Automatik ausschalten?','Die App holt keine Garmin-Daten mehr von der Webseite. Lösche auf GitHub auch die Secrets.','Ausschalten',()=>commit(()=>{state.settings.gKey='';state.settings.gSeen=0;}),true),
+ freshStart:()=>confirmBox('Neu beginnen?','Die alten, verschlüsselten Daten werden gelöscht. Du startest mit einem leeren Plan.','Neu beginnen',()=>{try{[STORE,OLD2,OLD1,FAILS].forEach(k=>localStorage.removeItem(k));}catch(e){}state=fresh();flush();hideGate();go('heute');},true),
  showDemo:()=>{realState=state;demo=true;state=demoState();go('heute');},
  setupDemo:()=>{realState=null;demo=true;state=demoState();hideGate();go('heute');},
  target:d=>commit(()=>{state.settings.target=Math.min(330,Math.max(150,state.settings.target+ +d.d));}),
- long:d=>commit(()=>{state.settings.startLong=Math.min(30,Math.max(8,state.settings.startLong+ +d.d));}),
- restartPlan:()=>confirmBox('Aufbau neu starten?','Der Long-Run-Aufbau beginnt ab dieser Woche neu beim aktuellen längsten Lauf.','Neu starten',()=>commit(()=>{state.settings.planStart=key(weekStart(new Date()));})),
- lockAfter:d=>commit(()=>{state.settings.lockAfter=[0,60,600].includes(+d.v)?+d.v:0;}),
- lock:()=>lock(),
  faceUnlock:()=>doFaceUnlock(),
  enrollFaceId:async()=>{closeModal();if(demo||!dek){demoBlock();return;}if(!pkAvailable()||inViewer){infoBox('Face ID nicht verfügbar','In dieser Ansicht geht das nicht. Öffne die App von deinem Homescreen (iOS 18 oder neuer).');return;}try{await enrollFaceId();render();toast('Face ID eingeschaltet');}catch(e){infoBox('Face ID nicht möglich',e&&e.name==='NotAllowedError'?'Abgebrochen. Du kannst es jederzeit unter «Mehr» erneut versuchen.':'Dieses Gerät unterstützt die nötige Passkey-Funktion (PRF) nicht. Tipp: Lass dein Passwort im iOS-Schlüsselbund speichern – dann füllt Face ID es aus.');}},
  removeFaceId:()=>confirmBox('Face ID ausschalten?','Danach entsperrst du nur noch mit dem Passwort. Den Passkey kannst du in den iOS-Einstellungen unter Passwörter löschen.','Ausschalten',async()=>{rec.pk=null;await flush();render();toast('Face ID ausgeschaltet');},true),
  forgot:()=>confirmBox('Passwort vergessen?','Ohne Passwort oder Face ID lassen sich die Daten nicht entschlüsseln. Du kannst alles löschen und neu beginnen und danach ein früheres Backup mit dessen Passwort wiederherstellen.','Alles löschen',()=>wipeAll(),true),
  changePw:()=>showModal(`<h3>Passwort ändern</h3><form id="pw-form">${userField}<label class="field" for="pw-n1"><span>Neues Passwort</span><input type="password" id="pw-n1" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label><label class="field" for="pw-n2"><span>Wiederholen</span><input type="password" id="pw-n2" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label><p class="sm mut">Face ID bleibt aktiv. Alte Backups behalten ihr altes Passwort.</p><p class="gerr" id="pw-err" role="alert"></p><div class="mact"><button class="btn line" type="button" data-act="closeModal">Abbrechen</button><button class="btn pri" type="submit">Ändern</button></div></form>`),
  delPack:()=>{state.settings.packKey='';dropPack();save();render();toast('Schlüssel entfernt');},
- delGarmin:()=>confirmBox('Garmin-Schlüssel löschen?','Der Schlüssel wird aus der App entfernt.','Löschen',()=>{if(commit(()=>{state.settings.garmin='';}))toast('Garmin-Schlüssel gelöscht');},true),
- copyBackup:()=>{if(demo){demoBlock();return;}if(!backupCache){infoBox('Einen Moment','Das Backup wird gerade verschlüsselt. Bitte nochmals tippen.');render();return;}try{navigator.clipboard.writeText(backupCache).then(()=>toast('Verschlüsseltes Backup kopiert'),()=>infoBox('Kopieren nicht möglich','Diese Ansicht erlaubt kein Kopieren. Öffne die App vom Homescreen.'));}catch(e){infoBox('Kopieren nicht möglich','Diese Ansicht erlaubt kein Kopieren.');}},
- fileBackup:()=>{if(demo){demoBlock();return;}if(!backupCache){infoBox('Einen Moment','Das Backup wird gerade verschlüsselt. Bitte nochmals tippen.');render();return;}try{const b=new Blob([backupCache],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=`trainingsplan-backup-${key(new Date())}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}catch(e){infoBox('Speichern nicht möglich','Nutze «Backup kopieren».');}},
+ copyBackup:()=>{if(demo){demoBlock();return;}if(!backupCache){infoBox('Einen Moment','Bitte nochmals tippen.');render();return;}try{navigator.clipboard.writeText(backupCache).then(()=>toast('Backup kopiert'),()=>infoBox('Kopieren nicht möglich','Diese Ansicht erlaubt kein Kopieren. Öffne die App vom Homescreen.'));}catch(e){infoBox('Kopieren nicht möglich','Diese Ansicht erlaubt kein Kopieren.');}},
+ fileBackup:()=>{if(demo){demoBlock();return;}if(!backupCache){infoBox('Einen Moment','Bitte nochmals tippen.');render();return;}try{const b=new Blob([backupCache],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=`trainingsplan-backup-${key(new Date())}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}catch(e){infoBox('Speichern nicht möglich','Nutze «Backup kopieren».');}},
  import:()=>{if(demo){demoBlock();return;}const t=$('#imp').value.trim();if(t.length>20000000){infoBox('Backup zu gross','Diese Datei ist kein Trainingsplan-Backup.');return;}let o;try{o=JSON.parse(t);}catch(e){infoBox('Backup ungültig','Der eingefügte Text ist kein gültiges Backup.');return;}
   if(okObj(o)&&((o.v===3&&okObj(o.pw)&&okObj(o.data))||(o.v===2&&o.ct))){pendingBlob=o;showModal(`<h3>Backup entschlüsseln</h3><form id="imp-form">${userField}<p>Gib das Passwort ein, mit dem dieses Backup erstellt wurde.</p><label class="field" for="imp-pw"><span>Passwort des Backups</span><input type="password" id="imp-pw" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label><p class="gerr" id="imp-err" role="alert"></p><div class="mact"><button class="btn line" type="button" data-act="closeModal">Abbrechen</button><button class="btn pri" type="submit">Entschlüsseln</button></div></form>`);return;}
+  if(okObj(o)&&o.v===4&&okObj(o.state)){askReplace(sanitize(o.state));return;}
   if(okObj(o)&&Array.isArray(o.sessions)&&Array.isArray(o.runs)){askReplace(sanitize(o));return;}
   infoBox('Backup ungültig','Im Backup fehlen Trainings oder Läufe.');},
  resetPlan:()=>confirmBox('Tagesänderungen zurücksetzen?','Verschiebungen, Tausche und Hyrox-Tage werden gelöscht – Trainings und Läufe bleiben.','Zurücksetzen',()=>commit(()=>{state.overrides={};}),true),
- wipe:()=>confirmBox('Alle Daten löschen?','Trainings, Läufe, Check-ins, Einstellungen, Face ID und der Garmin-Schlüssel werden von diesem Gerät gelöscht.','Alles löschen',()=>wipeAll(),true)
+ wipe:()=>confirmBox('Alle Daten löschen?','Trainings, Läufe, Check-ins und Einstellungen werden von diesem Gerät gelöscht.','Alles löschen',()=>wipeAll(),true)
 };
 
 document.addEventListener('click',e=>{
@@ -1173,27 +1322,30 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  const t=e.target;if(!state)return;
- if(t.dataset&&t.dataset.role){const r=t.dataset.role,v=parseInt(t.value,10);if(!ROLE_LABEL[r])return;commit(()=>{const D=state.settings.days;if(r==='X'){D.X=(v>=0&&!['A','B','Q','E','L'].some(o=>D[o]===v))?v:(v<0?-1:D.X);return;}const other=['A','B','Q','E','L'].find(o=>o!==r&&D[o]===v);if(other)D[other]=D[r];if(D.X===v)D.X=D[r];D[r]=v;});return;}
+ if(t.dataset&&t.dataset.role){const r=t.dataset.role,v=parseInt(t.value,10);if(!(r==='A'||r==='B')||!GYM_DAYS.includes(v))return;commit(()=>{const D=state.settings.days,o=r==='A'?'B':'A';if(D[o]===v)D[o]=D[r];D[r]=v;});return;}
  if(t.dataset&&t.dataset.sw){if(demo){demoBlock();return;}const v=parseNum(t.value),id=t.dataset.sw;if(v==null||v<0)delete state.settings.startW[id];else state.settings.startW[id]=cn(v,0,500,0);document.querySelectorAll(`[data-sw="${id}"]`).forEach(x=>{if(x!==t)x.value=t.value;});save();toast('Startgewicht gespeichert');return;}
  if(t.dataset&&t.dataset.note){if(demo){demoBlock();return;}const id=t.dataset.note,v=cs(t.value.trim(),200);if(!EX[id])return;if(v)state.exNotes[id]=v;else delete state.exNotes[id];document.querySelectorAll('[data-note]').forEach(x=>{if(x!==t&&x.dataset.note===id)x.value=v;});save();toast('Notiz gespeichert');return;}
  if(t.id==='set-race'&&DRE.test(t.value))commit(()=>{state.settings.race=t.value;});
  if(t.id==='set-rname'&&t.value.trim())commit(()=>{state.settings.raceName=cs(t.value.trim(),60);});
  if(t.id==='set-pb'){const s=parseTime(t.value);if(s&&s>=1800&&s<=5400)commit(()=>{state.settings.pb10k=s;});else{infoBox('Zeit nicht erkannt','Bitte als mm:ss eingeben, z. B. 45:41.');render();}}
  if(t.id==='set-pack'||t.id==='gym-pack'){const v=t.value.trim();t.value='';if(!/^[A-Za-z0-9_-]{40,60}$/.test(v)){toast('Schlüssel ungültig');return;}state.settings.packKey=v;dropPack();packErr='';packFailed='';save();render();ensurePack();return;}
- if(t.id==='set-garmin'){const v=t.value.trim();t.value='';if(v&&commit(()=>{state.settings.garmin=cs(v,1024);}))toast('Garmin-Schlüssel verschlüsselt gespeichert');}
  if(t.id==='st-ex'&&EX[t.value]){statsEx=t.value;render();}
 });
 window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(state&&TITLES[h]&&h!==tab){tab=h;render();}});
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){if(dek&&!authBusy){hiddenAt=Date.now();document.body.classList.add('shielded');flush();}return;}
- if(dek&&hiddenAt&&!authBusy&&Date.now()-hiddenAt>=(state?state.settings.lockAfter:0)*1000){lock();return;}
- hiddenAt=0;document.body.classList.remove('shielded');
+ if(document.hidden){flush();return;}
+ syncGarmin(false);
  if(state){render();if(state.active&&!sheet.hidden)tick();}
 });
 window.addEventListener('pagehide',()=>{flush();});
 
 tab=TITLES[location.hash.slice(1)]?location.hash.slice(1):'heute';
-if(!(window.isSecureContext&&window.crypto&&crypto.subtle))showGate('insecure');
-else showGate(readRec()?'lock':'setup');
+(function boot(){
+ const p=readRaw(PLAIN);
+ if(okObj(p)){state=sanitize(p);go(tab);syncGarmin(false);return;}
+ if(readRec()&&window.isSecureContext&&window.crypto&&crypto.subtle){showGate('lock');return;}
+ let base=fresh();try{const old=localStorage.getItem(OLD1);if(old)base=sanitize(JSON.parse(old));}catch(e){}
+ state=base;flush();go(tab);
+})();
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!inViewer)navigator.serviceWorker.register('sw.js').catch(()=>{});}catch(e){}
 }
