@@ -155,9 +155,10 @@ function absorbTraining(json,d){
   walk(json);
 }
 /* ---------- Zeitraum-Abfragen (1× pro Tag) ---------- */
-const needFull = !prev || prev.full !== TODAY;
 const firstDay = Object.keys(out.days).filter(d => out.days[d].steps != null || out.days[d].sleepS != null).sort()[0];
 const holes = !firstDay || firstDay > addD(FROM, 7);
+/* Selbstheilung: fehlen Tage vom Jahresanfang (z. B. nach einem abgebrochenen Lauf), beim grossen Abruf nachholen */
+const needFull = !prev || prev.full !== TODAY || (holes && HEAVY);
 const start = !prev || !prev.full || holes ? FROM : addD(TODAY, -40);
 if (needFull) {
   console.log('Zeitraum-Abfrage ab', start === FROM ? 'Jahresbeginn' : 'den letzten 40 Tagen');
@@ -218,7 +219,11 @@ function addAct(a) {
 }
 /* Aktivitäten: 1× pro Tag bis Jahresbeginn zurückblättern, sonst nur die neusten.
    Garmin liefert pro Seite evtl. weniger als verlangt – weiterblättern, bis eine Seite leer ist. */
-const deep = needFull || !prev || !prev.actsDeep;
+const oldestPrev = Object.values(out.acts).reduce((m, a) => { const d = String(a.startTimeLocal || '').slice(0, 10); return d && (!m || d < m) ? d : m; }, null);
+const gap = !oldestPrev || oldestPrev > addD(FROM, 14);
+/* Selbstheilung: reichen die Aktivitäten nicht bis Jahresanfang, beim grossen Abruf erneut zurückblättern */
+const deep = needFull || !prev || !prev.actsDeep || (gap && HEAVY);
+if (deep) console.log('Aktivitäten: zurückblättern bis Jahresanfang', gap ? '(Lücke ab ' + (oldestPrev || '–') + ')' : '');
 let pos = 0, oldestAct = null; const pg = [], seenRun = new Set();
 for (let p = 0; p < (deep ? 60 : 1); p++) {
   const list = await get(`/activitylist-service/activities/search/activities?start=${pos}&limit=${HEAVY ? 100 : 20}`);
