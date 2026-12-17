@@ -65,6 +65,14 @@ async function get(path) {
     try { return JSON.parse(t); } catch { return null; }
   } catch { stat[label] = stat[label] || {}; stat[label].netz = (stat[label].netz || 0) + 1; return null; }
 }
+async function getText(path, accept) {
+  const label = path.split('?')[0].replace(/\d{4}-\d\d-\d\d/g, 'D').replace(/\/\d+(?=\/|$)/g, '/N');
+  try {
+    const r = await fetch(H + path, { headers: { Authorization: 'Bearer ' + token, Accept: accept || '*/*' } });
+    stat[label] = stat[label] || {}; stat[label][r.status] = (stat[label][r.status] || 0) + 1;
+    return r.ok ? await r.text() : null;
+  } catch { stat[label] = stat[label] || {}; stat[label].netz = (stat[label].netz || 0) + 1; return null; }
+}
 async function first(...paths) { for (const p of paths) { const v = await get(p); if (v != null) return v; } return null; }
 
 /* ---------- Werte aus beliebigen Antworten herausziehen ---------- */
@@ -256,6 +264,34 @@ async function details(a) {
     if ((!poly || !poly.length) && idx.directLatitude != null) poly = rows.map(r => [r[idx.directLatitude], r[idx.directLongitude]]);
     if (poly) { poly = poly.filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 90); if (poly.length > 1) d.pl = thin(poly, 350).map(p => [R(p[0], 1e5), R(p[1], 1e5)]); }
   }
+  /* Ersatz, wenn die Detail-Abfrage keine Strecke liefert: Polyline, sonst GPX-Export */
+  if (!d.pl) {
+    const pj = await get(`/activity-service/activity/${a.id}/polyline/full-resolution/`);
+    const arr = pj && (pj.polyline || (pj.geoPolylineDTO && pj.geoPolylineDTO.polyline));
+    if (Array.isArray(arr)) { const pp = arr.map(p => [p.lat, p.lon]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1])); if (pp.length > 1) d.pl = thin(pp, 350).map(p => [R(p[0], 1e5), R(p[1], 1e5)]); }
+  }
+  if (!d.pl || !d.s) {
+    const gpx = await getText(`/download-service/export/gpx/activity/${a.id}`, 'application/gpx+xml, application/xml, */*');
+    if (gpx && /<trkpt/.test(gpx)) {
+      const pts = [...gpx.matchAll(/<trkpt[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"[^>]*>([\s\S]*?)<\/trkpt>/g)].map(m => {
+        const b = m[3], num = re => { const x = b.match(re); return x ? Number(x[1]) : null; };
+        const tm = b.match(/<time>([^<]+)<\/time>/);
+        return { lat: Number(m[1]), lon: Number(m[2]), el: num(/<ele>([-\d.]+)<\/ele>/), t: tm ? Date.parse(tm[1]) / 1000 : null, hr: num(/<(?:\w+:)?hr>(\d+)</), cd: num(/<(?:\w+:)?cad>(\d+)</) };
+      }).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+      if (pts.length > 1) {
+        if (!d.pl) d.pl = thin(pts.map(p => [p.lat, p.lon]), 350).map(p => [R(p[0], 1e5), R(p[1], 1e5)]);
+        if (!d.s && pts[0].t != null) {
+          const rad = x => x * Math.PI / 180; let dist = 0; const t0 = pts[0].t;
+          const rows = pts.map((p, i) => { if (i) { const q = pts[i - 1], dl = rad(p.lat - q.lat), dn = rad(p.lon - q.lon), h = Math.sin(dl / 2) ** 2 + Math.cos(rad(q.lat)) * Math.cos(rad(p.lat)) * Math.sin(dn / 2) ** 2; dist += 2 * 6371000 * Math.asin(Math.sqrt(h)); } return { d: dist, t: (p.t ?? t0) - t0, hr: p.hr, el: p.el, cd: p.cd != null && p.cd < 130 ? p.cd * 2 : p.cd }; });
+          const keep = thin([...Array(rows.length).keys()], 250);
+          const sp = keep.map((i, j) => { const a0 = rows[Math.max(0, i - 8)], b0 = rows[Math.min(rows.length - 1, i + 8)]; const dt = b0.t - a0.t; return dt > 0 ? R((b0.d - a0.d) / dt, 100) : null; });
+          d.s = { d: keep.map(i => R(rows[i].d, 1)), t: keep.map(i => R(rows[i].t, 1)), sp, hr: keep.map(i => rows[i].hr ?? null), el: keep.map(i => rows[i].el != null ? R(rows[i].el, 10) : null), cd: keep.map(i => rows[i].cd ?? null) };
+          for (const k of ['hr', 'el', 'cd']) if (!d.s[k].some(v => v != null)) delete d.s[k];
+          d.src = 'gpx';
+        }
+      }
+    }
+  }
   const sp = await get(`/activity-service/activity/${a.id}/splits`);
   const laps = sp && (sp.lapDTOs || sp.laps);
   if (Array.isArray(laps) && laps.length) d.laps = laps.slice(0, 120).map(l => ({ d: R(l.distance || 0, 1), t: R(l.duration || l.movingDuration || 0, 1), hr: Math.round(l.averageHR || 0) || undefined, mx: Math.round(l.maxHR || 0) || undefined, up: l.elevationGain != null ? Math.round(l.elevationGain) : undefined, dn: l.elevationLoss != null ? Math.round(l.elevationLoss) : undefined, cd: Math.round(l.averageRunCadence || l.averageRunningCadenceInStepsPerMinute || 0) || undefined }));
@@ -269,7 +305,11 @@ async function details(a) {
 if (HEAVY) {
   const runs = Object.values(out.acts).filter(a => /run/i.test(a.type) && a.distance > 300).sort((a, b) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1)).slice(0, 40);
   let n = 0;
-  for (const a of runs) { if (out.det[a.id] || n >= 12) continue; n++; try { out.det[a.id] = await details(a); } catch { } }
+  for (const a of runs) {
+    const o = out.det[a.id];
+    if (n >= 12 || (o && (o.pl || (o.tries || 1) >= 3 || o.day === TODAY))) continue;
+    n++; try { const nd = await details(a); nd.tries = (o ? (o.tries || 1) : 0) + 1; nd.day = TODAY; out.det[a.id] = nd; } catch { }
+  }
   const keepIds = new Set(runs.map(a => a.id)); for (const id of Object.keys(out.det)) if (!keepIds.has(id)) delete out.det[id];
   console.log('Lauf-Details neu:', n, '· gespeichert:', Object.keys(out.det).length);
 }

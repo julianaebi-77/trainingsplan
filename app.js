@@ -888,7 +888,7 @@ ${extra}${M.d?`<p class="mut sm">${esc(M.d)}</p>`:''}<div class="seg segbot" rol
 const SPORT={running:['Laufen','#ea580c'],treadmill_running:['Laufband','#f97316'],trail_running:['Trailrun','#c2410c'],track_running:['Bahn','#fb923c'],indoor_running:['Laufen indoor','#fdba74'],virtual_run:['Laufen virtuell','#fdba74'],
  strength_training:['Krafttraining','#5b3fd1'],cycling:['Velo','#0891b2'],road_biking:['Rennvelo','#0891b2'],mountain_biking:['Mountainbike','#0e7490'],indoor_cycling:['Indoor-Velo','#22d3ee'],gravel_cycling:['Gravel','#0e7490'],
  hiking:['Wandern','#16a34a'],walking:['Gehen','#4ade80'],lap_swimming:['Schwimmen','#2563eb'],open_water_swimming:['Freiwasser','#1d4ed8'],swimming:['Schwimmen','#2563eb'],indoor_rowing:['Rudern','#0d9488'],rowing:['Rudern','#0d9488'],
- padel:['Padel','#ca8a04'],tennis:['Tennis','#ca8a04'],resort_skiing:['Ski alpin','#64748b'],resort_skiing_snowboarding_ws:['Ski alpin','#64748b'],backcountry_skiing:['Skitouren','#64748b'],backcountry_skiing_snowboarding_ws:['Skitouren','#64748b'],cross_country_skiing_ws:['Langlauf','#64748b'],skate_skiing_ws:['Langlauf Skating','#64748b'],soccer:['Fussball','#dc2626'],basketball:['Basketball','#dc2626'],golf:['Golf','#65a30d'],inline_skating:['Inlineskaten','#f472b6'],hiit:['HIIT','#e11d48'],yoga:['Yoga','#a855f7'],cardio:['Cardio','#f43f5e'],fitness_equipment:['Fitness','#8b5cf6'],multi_sport:['Multisport','#64748b'],other:['Andere','#94a3b8']};
+ padel:['Padel','#ca8a04'],tennis:['Tennis','#ca8a04'],resort_skiing:['Ski alpin','#64748b'],resort_skiing_snowboarding_ws:['Ski alpin','#64748b'],backcountry_skiing:['Skitouren','#64748b'],backcountry_skiing_snowboarding_ws:['Skitouren','#64748b'],cross_country_skiing_ws:['Langlauf','#64748b'],skate_skiing_ws:['Langlauf Skating','#64748b'],soccer:['Fussball','#dc2626'],basketball:['Basketball','#dc2626'],golf:['Golf','#65a30d'],disc_golf:['Disc Golf','#65a30d'],horseback_riding:['Reiten','#92400e'],fishing:['Fischen','#0e7490'],hunting:['Jagd','#57534e'],motorcycling:['Motorrad','#57534e'],paragliding:['Gleitschirm','#0284c7'],sky_diving:['Fallschirm','#0284c7'],skating:['Skaten','#f472b6'],breathwork:['Atemübung','#a855f7'],meditation:['Meditation','#a855f7'],obstacle_run:['Hindernislauf','#ea580c'],transition:['Wechsel','#64748b'],inline_skating:['Inlineskaten','#f472b6'],hiit:['HIIT','#e11d48'],yoga:['Yoga','#a855f7'],cardio:['Cardio','#f43f5e'],fitness_equipment:['Fitness','#8b5cf6'],multi_sport:['Multisport','#64748b'],other:['Andere','#94a3b8']};
 /* Sportarten für die Statistik: Kategorie + Unterart */
 const CATS=[
  {id:'run',t:'Laufen',c:'#ea580c',fix:1,m:t=>/run/.test(t)?({treadmill_running:'Laufband',trail_running:'Trail',track_running:'Bahn',indoor_running:'Indoor',ultra_run:'Ultra'}[t]||'Strasse'):null},
@@ -897,6 +897,7 @@ const CATS=[
  {id:'bike',t:'Velo',c:'#0891b2',fix:1,m:t=>/e_bike|ebike|e_mountain/.test(t)?'E-Bike':(/road_biking|gravel|cyclocross|virtual_ride|track_cycling/.test(t)?'Rennvelo':(/mountain_biking|downhill_biking/.test(t)?'Mountainbike':(/indoor_cycling|spinning/.test(t)?'Indoor':(/cycl|biking|bmx|bike/.test(t)?'Velo':null))))},
  {id:'swim',t:'Schwimmen',c:'#2563eb',fix:1,m:t=>/swim/.test(t)?(/open_water/.test(t)?'Freiwasser':'Becken'):null},
  {id:'water',t:'Wassersport',c:'#0d9488',fix:1,m:t=>/kite/.test(t)?'Kiten':(/wing/.test(t)?'Wingen':(/windsurf/.test(t)?'Windsurfen':(/stand_up|^sup/.test(t)?'SUP':(/surf/.test(t)?'Surfen':(/sail/.test(t)?'Segeln':(/kayak|canoe|whitewater|paddl/.test(t)?'Kajak/Kanu':(/wake|water_ski/.test(t)?'Wakeboard':(/rowing_v2|^rowing$/.test(t)?'Rudern':null))))))))},
+ {id:'dive',t:'Tauchen',c:'#0369a1',m:t=>/diving|dive|apnea|snorkel/.test(t)?(/apnea/.test(t)?'Apnoe':(/snorkel/.test(t)?'Schnorcheln':'Gerätetauchen')):null},
  {id:'winter',t:'Wintersport',c:'#64748b',m:t=>/backcountry|ski_tour|touring/.test(t)?'Skitouren':(/cross_country_ski|skate_ski|xc_ski|nordic/.test(t)?'Langlauf':(/snowboard/.test(t)&&!/skiing/.test(t)?'Snowboard':(/snow_shoe|snowshoe/.test(t)?'Schneeschuh':(/ski/.test(t)?'Ski alpin':(/ice_skat|skating_ice|hockey_ice/.test(t)?'Eislaufen':null)))))},
  {id:'mount',t:'Berg & Wandern',c:'#16a34a',m:t=>/hik|mountaineer|walk|via_ferrata/.test(t)?(/mountaineer/.test(t)?'Bergsteigen':(/walk/.test(t)?'Gehen':'Wandern')):null},
  {id:'climb',t:'Klettern',c:'#a16207',m:t=>/boulder|climb/.test(t)&&!/stair|floor/.test(t)?(/boulder/.test(t)?'Bouldern':(/indoor/.test(t)?'Halle':'Fels')):null},
@@ -974,10 +975,14 @@ function kmSplits(s){
  const last=s.d[s.d.length-1],rest=last-(k-1)*1000;if(rest>150)out.push({d:rest,t:s.t[s.t.length-1]-ts0,hr:hs.length?hs.reduce((a,b)=>a+b,0)/hs.length:0,up,dn});
  return out;
 }
+/* Aktivität als Vollbild-Seite (scrollt auf dem iPhone zuverlässig, wie das Training) */
+function showPanel(html){let el=document.getElementById('apanel');if(!el){el=document.createElement('div');el.id='apanel';el.className='sheet apanel';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el);}
+ el.innerHTML=`<header class="shead"><button class="lnk" data-act="closeAct">‹ Zurück</button><b>Aktivität</b><span></span></header><div class="apin">${html}</div>`;el.hidden=false;el.scrollTop=0;document.body.classList.add('lock');}
+function closePanel(){const el=document.getElementById('apanel');if(el){el.hidden=true;el.innerHTML='';}if(sheet.hidden)document.body.classList.remove('lock');}
 async function openAct(id){
  const a=GD&&Array.isArray(GD.acts)?GD.acts.find(x=>String(x.id)===String(id)):null;if(!a)return;
  const run=/run/i.test(a.type),has=GD.detIds&&GD.detIds.includes(String(a.id));
- if(has&&!DET){showModal(`<div class="mhead"><div><h3>${esc(a.activityName||'Aktivität')}</h3><p class="mut sm">Details werden geladen …</p></div><button class="lnk" data-act="closeModal">Schliessen</button></div>`);try{await loadDet();}catch(e){DET={};}if(modal.hidden)return;}
+ if(has&&!DET){showPanel(`<h3 class="adh">${esc(a.activityName||'Aktivität')}</h3><p class="mut sm">Details werden geladen …</p>`);try{await loadDet();}catch(e){DET={};}const pe=document.getElementById('apanel');if(!pe||pe.hidden)return;}
  const d=has&&DET?DET[String(a.id)]:null,S=(d&&d.sum)||{},k=sportKey(a.type,a.activityName);
  const dist=a.distance||0,dur=a.duration||a.movingDuration||0,pace=dist>50&&dur?dur/(dist/1000):0,isSpd=/^(bike|water|winter)$/.test(k.id);
  const st=new Date(String(a.startTimeLocal).replace(' ','T'));
@@ -1007,13 +1012,12 @@ async function openAct(id){
  const zs=d&&d.z&&d.z.length?d.z.map(z=>({n:z.n,s:z.s,lo:z.lo})):[1,2,3,4,5].map(n=>({n,s:a['hrTimeInZone_'+n]||0})).filter(z=>z.s>0);
  const zt=zs.reduce((x,z)=>x+z.s,0),ZC=['#94a3b8','#3b82f6','#22c55e','#f59e0b','#dc2626'];
  const zon=zt?`<h4>Zeit in Pulszonen</h4><div class="azones">${zs.map(z=>`<div><span>Zone ${z.n}${z.lo?` <small>ab ${Math.round(z.lo)}</small>`:''}</span><i><b style="width:${(z.s/zt*100).toFixed(1)}%;background:${ZC[(z.n-1)%5]}"></b></i><em class="num">${fmtT(z.s)} · ${Math.round(z.s/zt*100)} %</em></div>`).join('')}</div>`:'';
- const note=run&&!has?`<p class="mut sm anote">Karte, Verlauf und Kilometer-Splits kommen mit dem nächsten grossen Garmin-Abruf (höchstens 12 Läufe pro Stunde).</p>`:(run&&has&&d&&!d.pl&&!ss?`<p class="mut sm anote">Garmin hat für diesen Lauf keine Detaildaten herausgegeben.</p>`:'');
- showModal(`<div class="mhead"><div><span class="mk" style="--c:${k.c}">${esc(k.t)}${k.sub&&k.sub!==k.t?' · '+esc(k.sub):''}</span><h3 class="adh">${esc(a.activityName||k.sub)}</h3><p class="mut sm">${isNaN(st)?'':`${fmtLong(st)} ${st.getFullYear()} · ${String(st.getHours()).padStart(2,'0')}:${String(st.getMinutes()).padStart(2,'0')} Uhr`}${a.locationName?' · '+esc(a.locationName):''}</p></div><button class="lnk" data-act="closeModal">Schliessen</button></div>
+ const note=run&&!has?`<p class="mut sm anote">Karte, Verlauf und Kilometer-Splits kommen mit dem nächsten grossen Garmin-Abruf (höchstens 12 Läufe pro Stunde).</p>`:(run&&has&&d&&!d.pl&&!ss?`<p class="mut sm anote">Für diesen Lauf hat Garmin noch keine Strecke herausgegeben. Der Abruf versucht es an den nächsten Tagen nochmals über andere Wege (auch GPX-Export).</p>`:'');
+showPanel(`<div class="mhead"><div><span class="mk" style="--c:${k.c}">${esc(k.t)}${k.sub&&k.sub!==k.t?' · '+esc(k.sub):''}</span><h3 class="adh">${esc(a.activityName||k.sub)}</h3><p class="mut sm">${isNaN(st)?'':`${fmtLong(st)} ${st.getFullYear()} · ${String(st.getHours()).padStart(2,'0')}:${String(st.getMinutes()).padStart(2,'0')} Uhr`}${a.locationName?' · '+esc(a.locationName):''}</p></div></div>
 ${d&&d.pl?routeSvg(d.pl,ss):''}
 <div class="abig">${dist>50?`<div><span>Distanz</span><b class="num">${num(Math.round(dist/10)/100)}<small>km</small></b></div>`:''}<div><span>Zeit</span><b class="num">${fmtT(dur)}</b></div>${pace?`<div><span>${isSpd?'Ø Tempo':'Ø Pace'}</span><b class="num">${isSpd?num(Math.round(dist/dur*36)/10):mmss(Math.round(pace))}<small>${isSpd?'km/h':'/km'}</small></b></div>`:(a.averageHR?`<div><span>Ø Puls</span><b class="num">${Math.round(a.averageHR)}<small>bpm</small></b></div>`:'')}</div>
 ${tiles.length?`<div class="atiles">${tiles.map(([l,x])=>`<div><span>${l}</span><b class="num">${x}</b></div>`).join('')}</div>`:''}
 ${note}${charts}${spl}${zon}`);
- const mb=modal.querySelector('.mbox');if(mb)mb.classList.add('mwide');
 }
 
 /* ================= Ansicht: Statistik ================= */
@@ -1045,7 +1049,8 @@ function stGym(){
  const rows=MUSCLES.filter(m=>tg[m.id]>0||v[m.id]>0).map(m=>{const T=tg[m.id],mx=Math.max(T*1.5,v[m.id],1);return `<div class="mr"><span>${esc(m.name)}</span><div class="tr"><i style="width:${(v[m.id]/mx*100).toFixed(1)}%"></i>${T?`<b style="left:${(T/mx*100).toFixed(1)}%"></b>`:''}</div><em class="num">${num(v[m.id])}${T?' / '+num(T):''}</em></div>`;}).join('');
  const wk=state.sessions.filter(s=>s.ts>=ws.getTime()),last7=state.sessions.filter(s=>s.ts>=Date.now()-7*DAY);
  const sets=last7.reduce((a,s)=>a+s.sets.length,0),vol=last7.reduce((a,s)=>a+s.sets.reduce((b,x)=>b+x.w*x.r,0),0);
- return `<div class="kpis"><div><span>Diese Woche</span><b class="num">${wk.length}</b><em>Trainings</em></div><div><span>7 Tage</span><b class="num">${sets}</b><em>Sätze</em></div><div><span>7 Tage</span><b class="num">${vol>=1000?num(Math.round(vol/100)/10)+'t':Math.round(vol)}</b><em>bewegt (kg × Wdh.)</em></div></div>
+ const yr=String(new Date().getFullYear()),ys=state.sessions.filter(x=>key(new Date(x.ts)).startsWith(yr)),gs=(GD&&Array.isArray(GD.acts)?GD.acts:[]).filter(a=>String(a.startTimeLocal).startsWith(yr)&&sportKey(a.type,a.activityName).id==='gym'),useG=gs.length>ys.length,yn=useG?gs.length:ys.length,yh=useG?gs.reduce((a,x)=>a+(x.duration||0),0):ys.reduce((a,x)=>a+(x.dur||0)*60,0);
+ return `<section class="yhero" style="background:linear-gradient(135deg,#5b3fd1,color-mix(in srgb,#5b3fd1 45%,#111))"><span>Gym · ${yr}</span><b class="num">${yn}<small>${yn===1?'Training':'Trainings'}</small></b><em>${yh?fmtH(yh)+' h':''}${useG?' · laut Garmin':''}</em></section><div class="kpis"><div><span>Diese Woche</span><b class="num">${wk.length}</b><em>Trainings</em></div><div><span>7 Tage</span><b class="num">${sets}</b><em>Sätze</em></div><div><span>7 Tage</span><b class="num">${vol>=1000?num(Math.round(vol/100)/10)+'t':Math.round(vol)}</b><em>bewegt (kg × Wdh.)</em></div></div>
 <section class="card"><h3>Muskeln der letzten 7 Tage</h3><p class="mut sm">Hauptmuskel zählt 1 Satz, Hilfsmuskel 0,5. Strich = Plan aus A + B.</p><div class="body">${bodyMap(v,id=>tg[id]>0?v[id]/tg[id]:v[id]/4)}<div class="mrows">${rows||'<p class="empty">Noch keine Trainings in den letzten 7 Tagen.</p>'}</div></div></section>`;
 }
 const HGROUPS=[['Erholung & Schlaf',['ready','bb','bbCharged','bbDrained','sleep','sleepScore','deep','rem','light','awake','nap','sleepStress','restless','hrv','rhr','rhr7','resp','respLow','respHigh','spo2','spo2Low','skinTemp']],
@@ -1074,8 +1079,9 @@ function stRun(){
  const pace=m4.length?m4.reduce((a,r)=>a+r.sec,0)/m4.reduce((a,r)=>a+r.km,0):0;
  const doneN=PLAN_ROWS.filter(r=>r[1]!=='RACE'&&r[0]<=key(new Date())).filter(r=>{const d=parseKey(r[0]),x=effective(d,c,state.overrides);return x.type==='run'&&isDone(x,d);}).length;
  const list=runs.slice(0,8).map(r=>`<li${r.a?` class="tap" data-act="openAct" data-id="${esc(r.a.id)}"`:''}><div class="rl1"><b>${fmtShort(parseKey(r.day))}</b><small>${r.a&&r.a.activityName?esc(r.a.activityName):'Lauf'}</small></div><div class="rl2"><b class="num">${km(Math.round(r.km*10)/10)}</b><small>${r.sec?mmss(Math.round(r.sec/r.km))+' /km':''}${r.hr?' · '+Math.round(r.hr)+' bpm':''}</small></div></li>`).join('');
- return `<div class="kpis"><div><span>${yr}</span><b class="num">${thou(ry.reduce((a,r)=>a+r.km,0))}</b><em>km · ${ry.length} Läufe</em></div><div><span>Ø Pace 4 Wo.</span><b class="num">${pace?mmss(Math.round(pace)):'–'}</b><em>/km</em></div><div><span>Marathonplan</span><b class="num">${doneN}/${PLAN_COUNT}</b><em>erledigt</em></div></div>
-<section class="card"><div class="chead"><h3>Wochenkilometer</h3><span class="legend2"><i class="dn"></i>gelaufen <i class="pl"></i>Plan</span></div><div class="wchart">${bars}</div></section>
+ const rsec=ry.reduce((a,r)=>a+r.sec,0),lng=ry.reduce((m,r)=>Math.max(m,r.km),0);
+ return `<section class="yhero" style="background:linear-gradient(135deg,#ea580c,color-mix(in srgb,#ea580c 45%,#111))"><span>Laufen · ${yr}</span><b class="num">${thou(ry.reduce((a,r)=>a+r.km,0))}<small>km</small></b><em>${ry.length} Läufe${rsec?' · '+fmtH(rsec)+' h':''}</em></section><div class="kpis"><div><span>Längster Lauf</span><b class="num">${lng?num(Math.round(lng*10)/10):'–'}</b><em>km · ${yr}</em></div><div><span>Ø Pace 4 Wo.</span><b class="num">${pace?mmss(Math.round(pace)):'–'}</b><em>/km</em></div><div><span>Marathonplan</span><b class="num">${doneN}/${PLAN_COUNT}</b><em>erledigt</em></div></div>
+<section class="card runc"><div class="chead"><h3>Wochenkilometer</h3><span class="legend2"><i class="dn"></i>gelaufen <i class="pl"></i>Plan</span></div><div class="wchart">${bars}</div></section>
 <div class="mgrid">${mCard('vo2',true)}</div>
 <section class="card"><h3>Letzte Läufe</h3>${list?`<ul class="rl">${list}</ul>`:'<p class="empty">Noch keine Läufe.</p>'}</section>`;
 }
@@ -1176,7 +1182,9 @@ function render(){
  $('#subtitle').textContent=tab==='heute'?fmtLong(today):'';
  document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
  const fn={heute:vToday,gym:vGym,laufen:vRun,statistik:vStats,mehr:vMore}[tab];
+ const hs={};view.querySelectorAll('.segbar').forEach(el=>{hs[el.className]=el.scrollLeft;});
  view.innerHTML=banner()+fn();paintBodies(view);
+ view.querySelectorAll('.segbar').forEach(el=>{if(hs[el.className]!=null)el.scrollLeft=hs[el.className];const sel=el.querySelector('[aria-selected=true]');if(sel){const l=sel.offsetLeft-el.offsetLeft,r=l+sel.offsetWidth;if(l<el.scrollLeft)el.scrollLeft=l-12;else if(r>el.scrollLeft+el.clientWidth)el.scrollLeft=r-el.clientWidth+12;}});
  if(tab==='statistik')drawProgress();
  backupCache='';
  if(tab==='mehr'&&!demo)backupCache=JSON.stringify({app:'trainingsplan',v:4,exported:new Date().toString(),state});
@@ -1185,8 +1193,8 @@ function go(t){tab=TITLES[t]?t:'heute';try{if(location.hash.slice(1)!==tab)histo
 let toastT=null;
 function toast(msg){toastEl.textContent=msg;toastEl.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{toastEl.hidden=true;},2600);}
 let pending=null;
-function showModal(html){modal.innerHTML=`<div class="mbox" role="dialog" aria-modal="true">${html}</div>`;modal.hidden=false;}
-function closeModal(){modal.hidden=true;modal.innerHTML='';pending=null;}
+function showModal(html){const keep=!modal.hidden&&modal.querySelector('.mbox')?modal.querySelector('.mbox').scrollTop:0;modal.innerHTML=`<div class="mbox" role="dialog" aria-modal="true">${html}</div>`;modal.hidden=false;document.documentElement.classList.add('mlock');document.body.classList.add('mlock');}
+function closeModal(){modal.hidden=true;modal.innerHTML='';pending=null;document.documentElement.classList.remove('mlock');document.body.classList.remove('mlock');}
 function infoBox(title,text){showModal(`<h3>${esc(title)}</h3>${String(text).split('\n').map(l=>`<p>${esc(l)}</p>`).join('')}<div class="mact"><button class="btn pri" data-act="closeModal">OK</button></div>`);}
 function confirmBox(title,text,ok,fn,danger){showModal(`<h3>${esc(title)}</h3><p>${esc(text)}</p><div class="mact"><button class="btn line" data-act="closeModal">Abbrechen</button><button class="btn ${danger?'danger':'pri'}" data-act="okModal">${esc(ok)}</button></div>`);pending=fn;}
 function demoBlock(){confirmBox('Beispieldaten aktiv','Im Beispielmodus wird nichts gespeichert. Jetzt zu deinen eigenen Daten wechseln?','Zu meinen Daten',()=>A.clearDemo());}
@@ -1720,6 +1728,7 @@ const A={
  gOff:()=>confirmBox('Automatik ausschalten?','Die App holt keine Garmin-Daten mehr von der Webseite. Lösche auf GitHub auch die Secrets.','Ausschalten',()=>{GD=null;try{localStorage.removeItem(GSTORE);}catch(e){}commit(()=>{state.settings.gKey='';state.settings.gSeen=0;});},true),
  metric:d=>metricSheet(d.m),
  openAct:d=>{openAct(d.id);},
+ closeAct:()=>closePanel(),
  cpt:(d,el)=>{const svg=el.closest('svg');if(!svg)return;svg.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));if(d.i!=null)svg.querySelectorAll(`.cbar[data-i="${d.i}"]`).forEach(x=>x.classList.add('on'));const m=svg.querySelector('.cmk');if(m&&d.cx){m.setAttribute('cx',d.cx);m.setAttribute('cy',d.cy);m.style.display='';}const w=el.closest('.cwrap');const r=w&&w.querySelector('.cread');if(r)r.textContent=d.l;},
  fcInfo:()=>{const f=marathonForecast();infoBox('Marathonprognose',`${hm(f.sec/60)} h – ${f.sub}.\n${f.src==='Garmin-Prognose'?'Das ist die Prognose aus Garmin Connect, sie berücksichtigt auch deinen aktuellen Trainingsumfang.':'Garmin hat (noch) keine eigene Prognose geliefert. Deshalb rechnet die App mit der Riegel-Formel: Zeit × (42,195 ÷ Distanz) hoch 1,06–1,08. Das ist eher vorsichtig gerechnet. Der HM-Test am 27.2. macht die Prognose deutlich genauer.'}`);},
  mRange:d=>{const r=+d.r;if(mOpen&&[7,30,90,365].includes(r))metricSheet(mOpen,r);},
