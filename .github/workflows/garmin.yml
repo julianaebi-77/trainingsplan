@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '7 4-20 * * *'   # jede Stunde 5:07–21:07 Uhr (Winterzeit), 6:07–22:07 Uhr (Sommerzeit)
+    - cron: '*/10 4-21 * * *'   
   workflow_dispatch:
 
 permissions:
