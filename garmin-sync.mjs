@@ -26,17 +26,19 @@ const DRE = /^\d{4}-\d\d-\d\d$/;
 let prev = null;
 const repo = process.env.GITHUB_REPOSITORY || '';
 const prevUrl = process.env.PREV_URL || (repo.includes('/') ? `https://${repo.split('/')[0]}.github.io/${repo.split('/')[1]}/garmin.bin` : '');
+const AAD_DET = new TextEncoder().encode('tp|garmin-det|v1');
+async function loadEnc(url, aad) {
+  const r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) return null;
+  const o = await r.json();
+  const pt = await C.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(o.iv, 'base64'), additionalData: aad }, key, Buffer.from(o.ct, 'base64'));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+let prevDet = null;
 if (prevUrl) {
-  try {
-    const r = await fetch(prevUrl + '?t=' + Date.now(), { cache: 'no-store' });
-    if (r.ok) {
-      const o = await r.json();
-      const pt = await C.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(o.iv, 'base64'), additionalData: AAD }, key, Buffer.from(o.ct, 'base64'));
-      const p = JSON.parse(new TextDecoder().decode(pt));
-      if (p && p.v === 2) prev = p;
-    }
-    console.log('Vorheriger Stand:', prev ? 'geladen' : 'keiner');
-  } catch { console.log('Vorheriger Stand: nicht lesbar'); }
+  try { const p = await loadEnc(prevUrl, AAD); if (p && p.v === 2) prev = p; console.log('Vorheriger Stand:', prev ? 'geladen' : 'keiner'); }
+  catch { console.log('Vorheriger Stand: nicht lesbar'); }
+  try { const p = await loadEnc(prevUrl.replace(/garmin\.bin$/, 'garmin-det.bin'), AAD_DET); if (p && p.v === 1 && p.det) prevDet = p.det; } catch { }
 }
 const out = { v: 2, ts: Date.now(), full: prev ? prev.full : '', days: prev ? prev.days : {}, acts: {} };
 /* alle 10 Minuten: kleiner Abruf (heute); höchstens 1× pro Stunde der grosse Abruf */
@@ -146,7 +148,9 @@ function absorbTraining(json,d){
 }
 /* ---------- Zeitraum-Abfragen (1× pro Tag) ---------- */
 const needFull = !prev || prev.full !== TODAY;
-const start = !prev || !prev.full ? FROM : addD(TODAY, -40);
+const firstDay = Object.keys(out.days).filter(d => out.days[d].steps != null || out.days[d].sleepS != null).sort()[0];
+const holes = !firstDay || firstDay > addD(FROM, 7);
+const start = !prev || !prev.full || holes ? FROM : addD(TODAY, -40);
 if (needFull) {
   console.log('Zeitraum-Abfrage ab', start === FROM ? 'Jahresbeginn' : 'den letzten 40 Tagen');
   for (let s = start; s <= TODAY; s = addD(s, 30)) {
@@ -192,23 +196,78 @@ absorbTraining(await get(`/metrics-service/metrics/trainingstatus/aggregated/${T
 /* ---------- Aktivitäten ---------- */
 const ACT_KEEP = ['activityName', 'startTimeLocal', 'duration', 'movingDuration', 'elapsedDuration', 'distance', 'averageHR', 'maxHR', 'calories', 'elevationGain',
   'averageSpeed', 'maxSpeed', 'vO2MaxValue', 'aerobicTrainingEffect', 'anaerobicTrainingEffect', 'activityTrainingLoad', 'averageRunningCadenceInStepsPerMinute',
-  'avgStrideLength', 'steps', 'lapCount'];
+  'avgStrideLength', 'steps', 'lapCount', 'elevationLoss', 'minElevation', 'maxElevation', 'averageRunningCadenceInStepsPerMinute', 'maxRunningCadenceInStepsPerMinute',
+  'avgGroundContactTime', 'avgVerticalOscillation', 'avgVerticalRatio', 'avgPower', 'maxPower', 'normPower', 'minTemperature', 'maxTemperature', 'trainingEffectLabel',
+  'moderateIntensityMinutes', 'vigorousIntensityMinutes', 'avgRespirationRate', 'locationName', 'differenceBodyBattery', 'waterEstimated', 'totalSets', 'totalReps'];
 function addAct(a) {
   if (!a || typeof a !== 'object' || a.activityId == null) return;
   const st = String(a.startTimeLocal || '');
   if (!DRE.test(st.slice(0, 10)) || st.slice(0, 10) < FROM) return;
   const o = { id: String(a.activityId), type: String((a.activityType && a.activityType.typeKey) || 'other') };
   for (const k of ACT_KEEP) if (a[k] != null && (typeof a[k] === 'number' || typeof a[k] === 'string')) o[k] = typeof a[k] === 'string' ? a[k].slice(0, 80) : Math.round(a[k] * 100) / 100;
-  for (const k of Object.keys(a)) if (/^fastestSplit_\d+$/.test(k) && Number.isFinite(Number(a[k]))) o[k] = Math.round(Number(a[k]) * 10) / 10;
+  for (const k of Object.keys(a)) if (/^(fastestSplit_\d+|hrTimeInZone_\d|powerTimeInZone_\d)$/.test(k) && Number.isFinite(Number(a[k]))) o[k] = Math.round(Number(a[k]) * 10) / 10;
   out.acts[o.id] = o;
 }
-const pages = needFull && start === FROM ? 20 : 1;
-for (let p = 0; p < pages; p++) {
-  const list = await get(`/activitylist-service/activities/search/activities?start=${p * 100}&limit=${HEAVY ? 100 : 20}`);
+/* Aktivitäten: 1× pro Tag bis Jahresbeginn zurückblättern, sonst nur die neusten.
+   Garmin liefert pro Seite evtl. weniger als verlangt – weiterblättern, bis eine Seite leer ist. */
+const deep = needFull || !prev || !prev.actsDeep;
+let pos = 0, oldestAct = null;
+for (let p = 0; p < (deep ? 60 : 1); p++) {
+  const list = await get(`/activitylist-service/activities/search/activities?start=${pos}&limit=${HEAVY ? 100 : 20}`);
   if (!Array.isArray(list) || !list.length) break;
-  list.forEach(addAct);
+  list.forEach(addAct); pos += list.length;
   const oldest = String(list[list.length - 1].startTimeLocal || '').slice(0, 10);
-  if (list.length < (HEAVY ? 100 : 20) || (oldest && oldest < FROM)) break;
+  if (oldest) oldestAct = oldest;
+  if (oldest && oldest < FROM) break;
+}
+/* Falls die Liste nicht bis Jahresbeginn reicht: Abfrage nach Datum versuchen */
+if (deep && (!oldestAct || oldestAct > addD(FROM, 14))) {
+  for (let s0 = FROM; s0 <= TODAY; s0 = addD(s0, 30)) {
+    const e0 = addD(s0, 29) > TODAY ? TODAY : addD(s0, 29);
+    const list = await get(`/activitylist-service/activities/search/activities?startDate=${s0}&endDate=${e0}&start=0&limit=200`);
+    if (Array.isArray(list)) list.forEach(addAct);
+  }
+}
+out.actsDeep = deep ? TODAY : (prev && prev.actsDeep) || '';
+
+/* ---------- Lauf-Details: Strecke, Verlauf, Splits, Pulszonen ---------- */
+out.det = prevDet || {};
+const R = (v, n) => Math.round(v * n) / n;
+const thin = (arr, n) => { if (arr.length <= n) return arr; const out2 = [], st = (arr.length - 1) / (n - 1); for (let i = 0; i < n; i++) out2.push(arr[Math.round(i * st)]); return out2; };
+async function details(a) {
+  const d = { v: 1 };
+  const det = await get(`/activity-service/activity/${a.id}/details?maxChartSize=1200&maxPolylineSize=2000`);
+  if (det && typeof det === 'object') {
+    const idx = {}; (det.metricDescriptors || []).forEach(m => { if (m && m.key != null) idx[m.key] = m.metricsIndex; });
+    const rows = (det.activityDetailMetrics || []).map(r => r && r.metrics).filter(Array.isArray);
+    const col = k => idx[k] == null ? null : rows.map(r => r[idx[k]]);
+    const dist = col('sumDistance'), time = col('sumDuration') || col('sumElapsedDuration'), hr = col('directHeartRate'), spd = col('directSpeed') || col('directGradeAdjustedSpeed'), ele = col('directElevation'), cad = col('directRunCadence') || col('directDoubleCadence'), pw = col('directPower');
+    if (dist && time) {
+      const n = rows.length, keep = thin([...Array(n).keys()], 250);
+      const pick = (c, f) => c ? keep.map(i => (c[i] == null || !Number.isFinite(Number(c[i]))) ? null : f(Number(c[i]))) : null;
+      d.s = { d: pick(dist, v => R(v, 1)), t: pick(time, v => R(v, 1)), hr: pick(hr, v => Math.round(v)), sp: pick(spd, v => R(v, 100)), el: pick(ele, v => R(v, 10)), cd: pick(cad, v => Math.round(v)), pw: pick(pw, v => Math.round(v)) };
+      for (const k of Object.keys(d.s)) if (!d.s[k]) delete d.s[k];
+    }
+    let poly = det.geoPolylineDTO && Array.isArray(det.geoPolylineDTO.polyline) ? det.geoPolylineDTO.polyline.map(p => [p.lat, p.lon]) : null;
+    if ((!poly || !poly.length) && idx.directLatitude != null) poly = rows.map(r => [r[idx.directLatitude], r[idx.directLongitude]]);
+    if (poly) { poly = poly.filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 90); if (poly.length > 1) d.pl = thin(poly, 350).map(p => [R(p[0], 1e5), R(p[1], 1e5)]); }
+  }
+  const sp = await get(`/activity-service/activity/${a.id}/splits`);
+  const laps = sp && (sp.lapDTOs || sp.laps);
+  if (Array.isArray(laps) && laps.length) d.laps = laps.slice(0, 120).map(l => ({ d: R(l.distance || 0, 1), t: R(l.duration || l.movingDuration || 0, 1), hr: Math.round(l.averageHR || 0) || undefined, mx: Math.round(l.maxHR || 0) || undefined, up: l.elevationGain != null ? Math.round(l.elevationGain) : undefined, dn: l.elevationLoss != null ? Math.round(l.elevationLoss) : undefined, cd: Math.round(l.averageRunCadence || l.averageRunningCadenceInStepsPerMinute || 0) || undefined }));
+  const z = await get(`/activity-service/activity/${a.id}/hrTimeInZones`);
+  if (Array.isArray(z) && z.length) d.z = z.slice(0, 7).map(x => ({ n: x.zoneNumber, s: Math.round(x.secsInZone || 0), lo: x.zoneLowBoundary }));
+  const sm = await get(`/activity-service/activity/${a.id}`);
+  const S = sm && (sm.summaryDTO || sm.summary);
+  if (S && typeof S === 'object') { d.sum = {}; for (const [k, v] of Object.entries(S)) if (typeof v === 'number' && Number.isFinite(v) && /elevation|cadence|stride|groundContact|verticalOsc|verticalRatio|power|trainingEffect|temperature|maxSpeed|averageSpeed|maxHR|averageHR|calories|respiration|steps|performance|stamina|bodyBattery|water/i.test(k)) d.sum[k] = R(v, 100); }
+  return d;
+}
+if (HEAVY) {
+  const runs = Object.values(out.acts).filter(a => /run/i.test(a.type) && a.distance > 300).sort((a, b) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1)).slice(0, 40);
+  let n = 0;
+  for (const a of runs) { if (out.det[a.id] || n >= 12) continue; n++; try { out.det[a.id] = await details(a); } catch { } }
+  const keepIds = new Set(runs.map(a => a.id)); for (const id of Object.keys(out.det)) if (!keepIds.has(id)) delete out.det[id];
+  console.log('Lauf-Details neu:', n, '· gespeichert:', Object.keys(out.det).length);
 }
 
 /* ---------- Werte für die Bereitschaft ableiten ---------- */
@@ -224,7 +283,9 @@ const acts = Object.values(out.acts).sort((a, b) => (a.startTimeLocal < b.startT
 const vo2Run = acts.find(a => /run/i.test(a.type) && a.vO2MaxValue > 20);
 const lastVo2 = Object.keys(out.days).sort().reverse().map(d => out.days[d].vo2).find(Number.isFinite);
 const payload = {
-  v: 2, ts: out.ts, full: out.full, heavy: out.heavy, days: out.days, acts,
+  v: 2, ts: out.ts, full: out.full, heavy: out.heavy, actsDeep: out.actsDeep, days: out.days, acts, detIds: Object.keys(out.det),
+  diag: { ...(prev && prev.diag && !HEAVY ? { calls: prev.diag.calls } : {}), ...(HEAVY ? { calls: stat } : {}), last: HEAVY ? 'gross' : 'klein', oldestAct: acts.length ? acts[acts.length - 1].startTimeLocal.slice(0, 10) : null, firstDay: Object.keys(out.days).sort()[0] || null,
+    types: Object.entries(acts.reduce((m, a) => { m[a.type] = (m[a.type] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]) },
   vo2: lastVo2 ?? (vo2Run ? vo2Run.vO2MaxValue : null),
   runs: acts.filter(a => /run/i.test(a.type) && a.distance > 300).slice(0, 40).map(a => ({ gid: a.id, day: a.startTimeLocal.slice(0, 10), km: Math.round(a.distance / 10) / 100, min: Math.round((a.duration || a.movingDuration || 0) / 6) / 10, hr: Math.round(a.averageHR || 0), name: a.activityName || '' }))
 };
@@ -232,7 +293,12 @@ const payload = {
 for (const [p, s] of Object.entries(stat)) console.log(p, JSON.stringify(s));
 console.log('Tage:', Object.keys(out.days).length, '· Aktivitäten:', acts.length);
 
-const iv = C.getRandomValues(new Uint8Array(12));
-const ct = await C.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, key, new TextEncoder().encode(JSON.stringify(payload)));
-writeFileSync(`${OUT}/garmin.bin`, JSON.stringify({ v: 1, iv: Buffer.from(iv).toString('base64'), ct: Buffer.from(ct).toString('base64') }));
+async function writeEnc(file, obj, aad) {
+  const iv = C.getRandomValues(new Uint8Array(12));
+  const ct = await C.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, new TextEncoder().encode(JSON.stringify(obj)));
+  writeFileSync(`${OUT}/${file}`, JSON.stringify({ v: 1, iv: Buffer.from(iv).toString('base64'), ct: Buffer.from(ct).toString('base64') }));
+}
+await writeEnc('garmin.bin', payload, AAD);
+/* Lauf-Details getrennt: die App lädt sie nur, wenn du einen Lauf öffnest */
+await writeEnc('garmin-det.bin', { v: 1, ts: out.ts, det: out.det }, AAD_DET);
 console.log('garmin.bin geschrieben');
