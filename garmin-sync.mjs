@@ -242,12 +242,107 @@ if (deep && (!oldestAct || oldestAct > addD(FROM, 14))) {
 }
 out.actsDeep = deep ? TODAY : (prev && prev.actsDeep) || '';
 
+/* ---------- FIT-Datei lesen (ohne Zusatzpakete) ----------
+   Garmin liefert über die Personal API pro Aktivität die Original-FIT-Datei als ZIP.
+   Gelesen werden: record (Strecke, Puls, Tempo, Höhe, Kadenz, Leistung), lap, time_in_zone. */
+import { inflateRawSync } from 'node:zlib';
+const R = (v, n) => Math.round(v * n) / n;
+const thin = (arr, n) => { if (arr.length <= n) return arr; const o2 = [], st = (arr.length - 1) / (n - 1); for (let i = 0; i < n; i++) o2.push(arr[Math.round(i * st)]); return o2; };
+function unzipFit(buf) {
+  if (buf.length > 12 && buf.toString('ascii', 8, 12) === '.FIT') return buf;
+  let e = buf.length - 22; while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--; if (e < 0) return null;
+  let o = buf.readUInt32LE(e + 16); const n = buf.readUInt16LE(e + 10);
+  for (let i = 0; i < n; i++) {
+    if (buf.readUInt32LE(o) !== 0x02014b50) return null;
+    const meth = buf.readUInt16LE(o + 10), csz = buf.readUInt32LE(o + 20), nl = buf.readUInt16LE(o + 28), xl = buf.readUInt16LE(o + 30), cl = buf.readUInt16LE(o + 32), lo = buf.readUInt32LE(o + 42);
+    const name = buf.toString('utf8', o + 46, o + 46 + nl);
+    if (/\.fit$/i.test(name)) { const d0 = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28), raw = buf.subarray(d0, d0 + csz); return meth === 8 ? inflateRawSync(raw) : (meth === 0 ? raw : null); }
+    o += 46 + nl + xl + cl;
+  }
+  return null;
+}
+function readFit(b) {
+  const hs = b[0], end = hs + b.readUInt32LE(4), defs = {}, out = { rec: [], lap: [], zone: [] };
+  const SZ = { 0: 1, 1: 1, 2: 1, 0x83: 2, 0x84: 2, 0x85: 4, 0x86: 4, 0x88: 4, 0x89: 8, 0x0a: 1, 0x8b: 2, 0x8c: 4, 0x07: 1, 0x0d: 1, 0x8e: 8, 0x8f: 8, 0x90: 8 };
+  const rd = (bt, p, le) => {
+    switch (bt) {
+      case 0: case 2: { const v = b[p]; return v === 0xff ? null : v; } case 0x0a: { const v = b[p]; return v === 0 ? null : v; }
+      case 1: { const v = b.readInt8(p); return v === 0x7f ? null : v; }
+      case 0x83: { const v = le ? b.readInt16LE(p) : b.readInt16BE(p); return v === 0x7fff ? null : v; }
+      case 0x84: { const v = le ? b.readUInt16LE(p) : b.readUInt16BE(p); return v === 0xffff ? null : v; } case 0x8b: { const v = le ? b.readUInt16LE(p) : b.readUInt16BE(p); return v === 0 ? null : v; }
+      case 0x85: { const v = le ? b.readInt32LE(p) : b.readInt32BE(p); return v === 0x7fffffff ? null : v; }
+      case 0x86: { const v = le ? b.readUInt32LE(p) : b.readUInt32BE(p); return v === 0xffffffff ? null : v; } case 0x8c: { const v = le ? b.readUInt32LE(p) : b.readUInt32BE(p); return v === 0 ? null : v; }
+      case 0x88: { const v = le ? b.readFloatLE(p) : b.readFloatBE(p); return Number.isFinite(v) ? v : null; }
+      case 0x89: { const v = le ? b.readDoubleLE(p) : b.readDoubleBE(p); return Number.isFinite(v) ? v : null; }
+      default: return null;
+    }
+  };
+  let p = hs, lastTs = 0;
+  while (p < end && p < b.length) {
+    const h = b[p++];
+    if (h & 0x80) { // komprimierter Zeitstempel
+      const lt = (h >> 5) & 3, off = h & 0x1f, d = defs[lt]; if (!d) break;
+      lastTs = lastTs + ((off - (lastTs & 0x1f)) & 0x1f); p = take(d, p, lastTs); continue;
+    }
+    const lt = h & 0x0f;
+    if (h & 0x40) {
+      const le = b[p + 1] === 0, g = le ? b.readUInt16LE(p + 2) : b.readUInt16BE(p + 2), nf = b[p + 4]; p += 5;
+      const f = []; for (let i = 0; i < nf; i++) { f.push({ n: b[p], s: b[p + 1], t: b[p + 2] }); p += 3; }
+      let dev = 0; if (h & 0x20) { const nd = b[p++]; for (let i = 0; i < nd; i++) { dev += b[p + 1]; p += 3; } }
+      defs[lt] = { g, le, f, dev, len: f.reduce((a, x) => a + x.s, 0) + dev };
+    } else { const d = defs[lt]; if (!d) break; p = take(d, p, null); }
+  }
+  function take(d, p0, ts) {
+    if (d.g === 20 || d.g === 19 || d.g === 216) {
+      const m = {}; let q = p0;
+      for (const x of d.f) {
+        const bs = SZ[x.t] || 1;
+        if (x.s > bs && x.t !== 7) { const arr = []; for (let k = 0; k + bs <= x.s; k += bs) arr.push(rd(x.t, q + k, d.le)); m[x.n] = arr; }
+        else if (x.s === bs) m[x.n] = rd(x.t, q, d.le);
+        q += x.s;
+      }
+      if (m[253] != null) lastTs = m[253]; else if (ts != null) m[253] = ts;
+      (d.g === 20 ? out.rec : d.g === 19 ? out.lap : out.zone).push(m);
+    } else { const m = d.f.find(x => x.n === 253 && x.s === 4); if (m) { let q = p0; for (const x of d.f) { if (x === m) { const v = rd(0x86, q, d.le); if (v != null) lastTs = v; } q += x.s; } } }
+    return p0 + d.len;
+  }
+  return out;
+}
+function fitToDet(fit) {
+  const d = {}, S = 180 / 2 ** 31, rec = fit.rec.filter(r => r[253] != null);
+  if (rec.length > 2) {
+    const t0 = rec[0][253];
+    const rows = rec.map(r => ({ t: r[253] - t0, d: r[5] != null ? r[5] / 100 : null, hr: r[3], sp: r[73] != null ? r[73] / 1000 : (r[6] != null ? r[6] / 1000 : null), el: r[78] != null ? r[78] / 5 - 500 : (r[2] != null ? r[2] / 5 - 500 : null), cd: r[4] != null ? r[4] * 2 + (r[54] != null ? Math.round(r[54] / 128 * 2) : 0) : null, pw: r[7], la: r[0] != null ? r[0] * S : null, lo: r[1] != null ? r[1] * S : null }));
+    const withD = rows.filter(r => r.d != null);
+    if (withD.length > 2) {
+      const keep = thin([...withD.keys()], 250), pick = k => keep.map(i => withD[i][k] == null ? null : withD[i][k]);
+      d.s = { d: pick('d').map(v => R(v, 1)), t: pick('t'), hr: pick('hr'), sp: pick('sp').map(v => v == null ? null : R(v, 100)), el: pick('el').map(v => v == null ? null : R(v, 10)), cd: pick('cd'), pw: pick('pw') };
+      for (const k of Object.keys(d.s)) if (!d.s[k].some(v => v != null)) delete d.s[k];
+    }
+    const pl = rows.filter(r => r.la != null && r.lo != null && Math.abs(r.la) <= 90).map(r => [r.la, r.lo]);
+    if (pl.length > 1) d.pl = thin(pl, 350).map(q => [R(q[0], 1e5), R(q[1], 1e5)]);
+  }
+  if (fit.lap.length) d.laps = fit.lap.slice(0, 120).map(l => ({ d: R((l[9] || 0) / 100, 1), t: R((l[8] ?? l[7] ?? 0) / 1000, 1), hr: l[15] || undefined, mx: l[16] || undefined, up: l[21] ?? undefined, dn: l[22] ?? undefined, cd: l[17] ? l[17] * 2 : undefined }));
+  const z = fit.zone.find(x => Array.isArray(x[2]) && x[2].some(v => v)) ;
+  if (z) { const hb = Array.isArray(z[6]) ? z[6] : []; d.z = z[2].map((v, i) => ({ n: i, s: Math.round((v || 0) / 1000), lo: i ? hb[i - 1] : undefined })).filter(x => x.n > 0 || x.s > 0); if (d.z.length && d.z[0].n === 0) { /* Zone 0 = unter Zone 1 */ d.z = d.z.map(x => ({ ...x, n: x.n })); } }
+  return d;
+}
+async function getBuf(path) {
+  const label = path.split('?')[0].replace(/\/\d+(?=\/|$)/g, '/N');
+  try {
+    const r = await fetch(H + path, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/octet-stream, application/zip, */*' } });
+    stat[label] = stat[label] || {}; stat[label][r.status] = (stat[label][r.status] || 0) + 1;
+    return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+  } catch { stat[label] = stat[label] || {}; stat[label].netz = (stat[label].netz || 0) + 1; return null; }
+}
+
 /* ---------- Lauf-Details: Strecke, Verlauf, Splits, Pulszonen ---------- */
 out.det = prevDet || {};
-const R = (v, n) => Math.round(v * n) / n;
-const thin = (arr, n) => { if (arr.length <= n) return arr; const out2 = [], st = (arr.length - 1) / (n - 1); for (let i = 0; i < n; i++) out2.push(arr[Math.round(i * st)]); return out2; };
 async function details(a) {
-  const d = { v: 1 };
+  /* 1. Weg: Original-FIT-Datei (von der Personal API unterstützt) */
+  const zb = await getBuf(`/download-service/files/activity/${a.id}`);
+  if (zb) { try { const fb = unzipFit(zb); if (fb) { const fd = fitToDet(readFit(fb)); if (fd.pl || fd.s) { fd.v = 2; fd.src = 'fit'; return fd; } } } catch (e) { console.log('FIT nicht lesbar:', String(e && e.message || e).slice(0, 80)); } }
+  const d = { v: 2 };
   const det = await get(`/activity-service/activity/${a.id}/details?maxChartSize=1200&maxPolylineSize=2000`);
   if (det && typeof det === 'object') {
     const idx = {}; (det.metricDescriptors || []).forEach(m => { if (m && m.key != null) idx[m.key] = m.metricsIndex; });
@@ -303,11 +398,13 @@ async function details(a) {
   return d;
 }
 if (HEAVY) {
-  const runs = Object.values(out.acts).filter(a => /run/i.test(a.type) && a.distance > 300).sort((a, b) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1)).slice(0, 40);
+  /* Läufe zuerst, dann alle anderen Aktivitäten mit Strecke (Velo, Wandern, Kiten …) */
+  const byDate = (a, b) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1), wDist = Object.values(out.acts).filter(a => a.distance > 300);
+  const runs = wDist.filter(a => /run/i.test(a.type)).sort(byDate).slice(0, 40).concat(wDist.filter(a => !/run/i.test(a.type) && !/lap_swim|pool/i.test(a.type)).sort(byDate).slice(0, 25));
   let n = 0;
   for (const a of runs) {
     const o = out.det[a.id];
-    if (n >= 12 || (o && (o.pl || (o.tries || 1) >= 3 || o.day === TODAY))) continue;
+    if (n >= 15 || (o && (o.v || 1) >= 2 && (o.pl || (o.tries || 1) >= 3 || o.day === TODAY))) continue;
     n++; try { const nd = await details(a); nd.tries = (o ? (o.tries || 1) : 0) + 1; nd.day = TODAY; out.det[a.id] = nd; } catch { }
   }
   const keepIds = new Set(runs.map(a => a.id)); for (const id of Object.keys(out.det)) if (!keepIds.has(id)) delete out.det[id];
@@ -327,7 +424,7 @@ const acts = Object.values(out.acts).sort((a, b) => (a.startTimeLocal < b.startT
 const vo2Run = acts.find(a => /run/i.test(a.type) && a.vO2MaxValue > 20);
 const lastVo2 = Object.keys(out.days).sort().reverse().map(d => out.days[d].vo2).find(Number.isFinite);
 const payload = {
-  v: 2, ts: out.ts, full: out.full, heavy: out.heavy, actsDeep: out.actsDeep, days: out.days, acts, detIds: Object.keys(out.det),
+  v: 2, ts: out.ts, full: out.full, heavy: out.heavy, actsDeep: out.actsDeep, days: out.days, acts, detIds: Object.keys(out.det), detMap: Object.keys(out.det).filter(k => out.det[k].pl),
   diag: { calls: { ...((prev && prev.diag && prev.diag.calls) || {}), ...stat }, pg: pg.length ? pg : (prev && prev.diag && prev.diag.pg) || [], last: HEAVY ? 'gross' : 'klein', oldestAct: acts.length ? acts[acts.length - 1].startTimeLocal.slice(0, 10) : null, firstDay: Object.keys(out.days).sort()[0] || null,
     types: Object.entries(acts.reduce((m, a) => { m[a.type] = (m[a.type] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]) },
   vo2: lastVo2 ?? (vo2Run ? vo2Run.vO2MaxValue : null),
