@@ -823,18 +823,10 @@ const METRICS={
 const G1=v=>num(Math.round(v*10)/10),G0=v=>Math.round(v),GT=v=>thou(v),GH=s=>fmtH(s),GMS=s=>fmtT(s);
 [['deep','Tiefschlaf','deepS','h','#4338ca',{f:GH,sec:1}],['rem','REM-Schlaf','remS','h','#7c3aed',{f:GH,sec:1}],['light','Leichtschlaf','lightS','h','#a78bfa',{f:GH,sec:1}],['awake','Wach in der Nacht','awakeS','h','#94a3b8',{f:GH,sec:1,low:1}],
  ['sleepStress','Stress im Schlaf','sleepStress','','#ca8a04',{f:G0,low:1}],['restless','Unruhige Momente','restless','','#94a3b8',{f:G0,low:1}],['nap','Nickerchen','napS','h','#a78bfa',{f:GH,sec:1,bar:1}],
- ['spo2','Sauerstoff (SpO₂)','spo2','%','#0284c7',{f:G0,d:'Durchschnitt, meist im Schlaf gemessen. Pulsoximeter auf der Uhr muss aktiv sein.'}],['spo2Low','SpO₂ Tiefstwert','spo2Low','%','#0369a1',{f:G0}],
- ['respLow','Atmung tiefst','respLow','/min','#64748b',{f:G1}],['respHigh','Atmung höchst','respHigh','/min','#475569',{f:G1}],['skinTemp','Hauttemperatur','skinTemp','°C','#f43f5e',{f:v=>(v>0?'+':'')+num(Math.round(v*10)/10),d:'Abweichung vom persönlichen Normalwert in der Nacht.'}],
  ['hrMin','Puls tiefst','hrMin','bpm','#dc2626',{f:G0}],['hrMax','Puls höchst','hrMax','bpm','#b91c1c',{f:G0}],['rhr7','Ruhepuls Ø 7 Tage','rhr7','bpm','#dc2626',{f:G0,low:1}],
  ['stressMax','Stress höchst','stressMax','','#ca8a04',{f:G0,low:1}],['stHigh','Hoher Stress','stHigh','h','#dc2626',{f:GH,sec:1,bar:1,low:1}],['stRest','Erholung (Ruhezustand)','stRest','h','#16a34a',{f:GH,sec:1,bar:1}],
  ['bbCharged','Body Battery geladen','bbCharged','','#2563eb',{f:G0,bar:1}],['bbDrained','Body Battery verbraucht','bbDrained','','#1e3a8a',{f:G0,bar:1}],
- ['dist','Distanz zu Fuss','distM','km','#0ea5e9',{f:v=>num(Math.round(v/100)/10),bar:1,sum:1}],['act','Aktive Zeit','actS','h','#f97316',{f:GH,sec:1,bar:1,sum:1}],['sed','Sitzzeit','sedS','h','#78716c',{f:GH,sec:1,bar:1,low:1}],
- ['hyd','Trinkmenge','hydML','l','#0ea5e9',{f:v=>num(Math.round(v/100)/10),bar:1,sum:1}],['sweat','Schweissverlust','sweatML','l','#38bdf8',{f:v=>num(Math.round(v/100)/10),bar:1}],
- ['fitAge','Fitnessalter','fitAge','J.','#ea580c',{f:G0,sparse:1,low:1}],['endurance','Ausdauer-Score','endurance','','#ea580c',{f:GT,sparse:1}],['hill','Hill Score','hill','','#a16207',{f:G0,sparse:1}],
- ['ltHr','Laktatschwelle Puls','ltHr','bpm','#be123c',{f:G0,sparse:1}],['ltPace','Laktatschwelle Tempo','ltSpeed','/km','#be123c',{f:v=>mmss(Math.round(1000/v)),sparse:1,low:1,raw:v=>v}],
- ['pr5k','Prognose 5 km','pr5k','','#ea580c',{f:GMS,sparse:1,low:1}],['pr10k','Prognose 10 km','pr10k','','#ea580c',{f:GMS,sparse:1,low:1}],['prHm','Prognose Halbmarathon','prHm','','#ea580c',{f:GMS,sparse:1,low:1}],['prM','Prognose Marathon','prM','','#c2410c',{f:GMS,sparse:1,low:1}],
- ['fat','Körperfett','fat','%','#475569',{f:G1,sparse:1,low:1}],['muscle','Muskelmasse','muscle','kg','#475569',{f:G1,sparse:1}],['bmi','BMI','bmi','','#475569',{f:G1,sparse:1}],['water','Körperwasser','water','%','#0284c7',{f:G1,sparse:1}]
-].forEach(([id,t,fld,u,c,o])=>{if(METRICS[id])return;METRICS[id]={t,u,c,get:k=>{const g=gday(k);const v=g?g[fld]:null;return v==null||!Number.isFinite(Number(v))?null:Number(v);},f:o.f,bar:!!o.bar,sum:!!o.sum,low:!!o.low,sparse:!!o.sparse,d:o.d};});
+ ['dist','Distanz zu Fuss','distM','km','#0ea5e9',{f:v=>num(Math.round(v/100)/10),bar:1,sum:1}],['act','Aktive Zeit','actS','h','#f97316',{f:GH,sec:1,bar:1,sum:1}],['sed','Sitzzeit','sedS','h','#78716c',{f:GH,sec:1,bar:1,low:1}]].forEach(([id,t,fld,u,c,o])=>{if(METRICS[id])return;METRICS[id]={t,u,c,get:k=>{const g=gday(k);const v=g?g[fld]:null;return v==null||!Number.isFinite(Number(v))?null:Number(v);},f:o.f,bar:!!o.bar,sum:!!o.sum,low:!!o.low,sparse:!!o.sparse,d:o.d};});
 let LOADC=null,LOADK='';
 function loadOn(k){const sig=GD?GD.ts:0;if(LOADK!==sig){LOADC={};(GD&&Array.isArray(GD.acts)?GD.acts:[]).forEach(a=>{const d=String(a.startTimeLocal||'').slice(0,10);const l=Number(a.activityTrainingLoad)||0;if(l)LOADC[d]=(LOADC[d]||0)+l;});LOADK=sig;}return LOADC[k]||0;}
 const TSTAT={PRODUCTIVE:'Produktiv',MAINTAINING:'Erhaltend',RECOVERY:'Erholung',UNPRODUCTIVE:'Unproduktiv',DETRAINING:'Leistungsabbau',OVERREACHING:'Überlastung',PEAKING:'Höchstform',STRAINED:'Belastet',NO_STATUS:'Kein Status'};
@@ -1076,11 +1068,11 @@ function stGym(){
  return `<section class="yhero" style="background:linear-gradient(135deg,#5b3fd1,color-mix(in srgb,#5b3fd1 45%,#111))"><span>Gym · ${yr}</span><b class="num">${yn}<small>${yn===1?'Training':'Trainings'}</small></b><em>${yh?fmtH(yh)+' h':''}${useG?' · laut Garmin':''}</em></section><div class="kpis"><div><span>Diese Woche</span><b class="num">${wk.length}</b><em>Trainings</em></div><div><span>7 Tage</span><b class="num">${sets}</b><em>Sätze</em></div><div><span>7 Tage</span><b class="num">${vol>=1000?num(Math.round(vol/100)/10)+'t':Math.round(vol)}</b><em>bewegt (kg × Wdh.)</em></div></div>
 <section class="card"><h3>Muskeln der letzten 7 Tage</h3><p class="mut sm">Hauptmuskel zählt 1 Satz, Hilfsmuskel 0,5. Strich = Plan aus A + B.</p><div class="body">${bodyMap(v,id=>tg[id]>0?v[id]/tg[id]:v[id]/4)}<div class="mrows">${rows||'<p class="empty">Noch keine Trainings in den letzten 7 Tagen.</p>'}</div></div></section>`;
 }
-const HGROUPS=[['Erholung & Schlaf',['ready','bb','bbCharged','bbDrained','sleep','sleepScore','deep','rem','light','awake','nap','sleepStress','restless','hrv','rhr','rhr7','resp','respLow','respHigh','spo2','spo2Low','skinTemp']],
+const HGROUPS=[['Erholung & Schlaf',['ready','bb','bbCharged','bbDrained','sleep','sleepScore','deep','rem','light','awake','nap','sleepStress','restless','hrv','rhr','rhr7','resp']],
  ['Stress & Belastung',['stress','stressMax','stHigh','stRest','trReady','load']],
- ['Aktivität',['steps','dist','floors','imin','act','sed','kcal','akcal','hyd','sweat']],
- ['Herz & Leistung',['vo2','fitAge','endurance','hill','hrMin','hrMax','ltHr','ltPace','pr5k','pr10k','prHm','prM']],
- ['Körper',['weight','fat','muscle','water','bmi']]];
+ ['Aktivität',['steps','dist','floors','imin','act','sed','kcal','akcal']],
+ ['Herz & Leistung',['vo2','hrMin','hrMax']],
+ ['Körper',['weight']]];
 function sleepPhases(){
  const l=['sleepS','deepS'].map(()=>0);let k=null;for(let i=0;i<4;i++){const kk=key(addDays(new Date(),-i)),g=gday(kk);if(g&&g.sleepS&&(g.deepS||g.remS||g.lightS)){k=kk;break;}}
  if(!k)return '';const g=gday(k),P=[['deepS','Tief','#4338ca'],['lightS','Leicht','#a78bfa'],['remS','REM','#7c3aed'],['awakeS','Wach','#cbd5e1']].filter(p=>g[p[0]]>0),tot=P.reduce((a,p)=>a+g[p[0]],0);
@@ -1091,7 +1083,7 @@ function stHealth(){
  const has=id=>id==='ready'||!!mLast(id),missing=[];
  const out=HGROUPS.map(([t,ids])=>{const ok=ids.filter(id=>METRICS[id]&&has(id));ids.forEach(id=>{if(METRICS[id]&&!has(id))missing.push(METRICS[id].t);});
   if(!ok.length)return '';return `<h3 class="hgrp">${t}</h3>${t==='Erholung & Schlaf'?sleepPhases():''}<div class="mgrid">${ok.map(id=>mCard(id,id==='ready')).join('')}</div>`;}).join('');
- return out+`<p class="mut sm center">Antippen für den Verlauf über 7 Tage bis 1 Jahr.</p>${missing.length?`<details class="card hmiss"><summary>Noch keine Daten (${missing.length})</summary><p class="mut sm">${missing.map(esc).join(' · ')}</p><p class="mut sm">Diese Werte erscheinen automatisch, sobald Garmin sie liefert. Manche misst die Uhr nur mit aktivierter Funktion (z. B. Pulsoximeter, Trinkmenge in der App, Waage für Körperwerte), andere gibt die Garmin-Schnittstelle möglicherweise nicht heraus.</p></details>`:''}`;
+ return out+`<p class="mut sm center">Antippen für den Verlauf über 7 Tage bis 1 Jahr.</p>${missing.length?`<details class="card hmiss"><summary>Noch keine Daten (${missing.length})</summary><p class="mut sm">${missing.map(esc).join(' · ')}</p><p class="mut sm">Diese Werte erscheinen automatisch, sobald Garmin sie liefert. SpO₂, Atmung, Trinkmenge, Fitnessalter, Rennprognose und Laktatschwelle gibt die Garmin-Schnittstelle nicht heraus, deshalb fragt die App sie gar nicht erst ab.</p></details>`:''}`;
 }
 function stRun(){
  const runs=allRuns(),c=ctx(),ws=weekStart(new Date());
@@ -1755,7 +1747,7 @@ const A={
  mapTiles:()=>{const on=!state.settings.mapTiles,go=()=>{state.settings.mapTiles=on;save();if(curAct)openAct(curAct);};
   if(on)confirmBox('Kartenhintergrund einblenden?','Die Kartenbilder kommen von OpenStreetMap. Dabei sieht OpenStreetMap, welchen Kartenausschnitt du anschaust (also wo du gelaufen bist), aber keine weiteren Daten. Ohne Kartenhintergrund verlässt nichts dein iPhone.','Einblenden',go);else go();},
  cpt:(d,el)=>{const svg=el.closest('svg');if(!svg)return;svg.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));if(d.i!=null)svg.querySelectorAll(`.cbar[data-i="${d.i}"]`).forEach(x=>x.classList.add('on'));const m=svg.querySelector('.cmk');if(m&&d.cx){m.setAttribute('cx',d.cx);m.setAttribute('cy',d.cy);m.style.display='';}const w=el.closest('.cwrap');const r=w&&w.querySelector('.cread');if(r)r.textContent=d.l;},
- fcInfo:()=>{const f=marathonForecast();infoBox('Marathonprognose',`${hm(f.sec/60)} h – ${f.sub}.\n${f.src==='Garmin-Prognose'?'Das ist die Prognose aus Garmin Connect, sie berücksichtigt auch deinen aktuellen Trainingsumfang.':'Garmin hat (noch) keine eigene Prognose geliefert. Deshalb rechnet die App mit der Riegel-Formel: Zeit × (42,195 ÷ Distanz) hoch 1,06–1,08. Das ist eher vorsichtig gerechnet. Der HM-Test am 27.2. macht die Prognose deutlich genauer.'}`);},
+ fcInfo:()=>{const f=marathonForecast();infoBox('Marathonprognose',`${hm(f.sec/60)} h – ${f.sub}.\n${f.src==='Garmin-Prognose'?'Das ist die Prognose aus Garmin Connect, sie berücksichtigt auch deinen aktuellen Trainingsumfang.':'Garmin gibt seine Rennprognose über die Schnittstelle nicht heraus. Deshalb rechnet die App mit der Riegel-Formel: Zeit × (42,195 ÷ Distanz) hoch 1,06–1,08. Das ist eher vorsichtig gerechnet. Der HM-Test am 27.2. macht die Prognose deutlich genauer.'}`);},
  mRange:d=>{const r=+d.r;if(mOpen&&[7,30,90,365].includes(r))metricSheet(mOpen,r);},
  statSeg:d=>{if(SEGS.some(x=>x[0]===d.s)){statSeg=d.s;render();window.scrollTo(0,0);}},
  statYear:d=>{statYear=String(d.y);render();},

@@ -65,14 +65,6 @@ async function get(path) {
     try { return JSON.parse(t); } catch { return null; }
   } catch { stat[label] = stat[label] || {}; stat[label].netz = (stat[label].netz || 0) + 1; return null; }
 }
-async function getText(path, accept) {
-  const label = path.split('?')[0].replace(/\d{4}-\d\d-\d\d/g, 'D').replace(/\/\d+(?=\/|$)/g, '/N');
-  try {
-    const r = await fetch(H + path, { headers: { Authorization: 'Bearer ' + token, Accept: accept || '*/*' } });
-    stat[label] = stat[label] || {}; stat[label][r.status] = (stat[label][r.status] || 0) + 1;
-    return r.ok ? await r.text() : null;
-  } catch { stat[label] = stat[label] || {}; stat[label].netz = (stat[label].netz || 0) + 1; return null; }
-}
 async function first(...paths) { for (const p of paths) { const v = await get(p); if (v != null) return v; } return null; }
 
 /* ---------- Werte aus beliebigen Antworten herausziehen ---------- */
@@ -145,15 +137,6 @@ function absorbWeight(json){
     for(const v of Object.values(n))if(v&&typeof v==='object')walk(v,d,depth+1);};
   walk(json,null);
 }
-/* Trainingsbereitschaft und Trainingszustand (nicht sicher in der Personal API enthalten) */
-function absorbTraining(json,d){
-  if(!json)return;const e=(out.days[d]=out.days[d]||{});
-  const walk=(n,depth=0)=>{if(!n||typeof n!=='object'||depth>7)return;if(Array.isArray(n)){n.forEach(x=>walk(x,depth+1));return;}
-    if(n.score!=null&&(n.level!=null||n.feedbackShort!=null)&&Number.isFinite(Number(n.score))&&e.trReady==null){e.trReady=Number(n.score);if(typeof n.level==='string')e.trLevel=n.level.slice(0,20);}
-    for(const k of ['trainingStatusFeedbackPhrase','trainingStatusPhrase'])if(typeof n[k]==='string'&&!e.trStatus)e.trStatus=n[k].slice(0,40);
-    for(const v of Object.values(n))if(v&&typeof v==='object')walk(v,depth+1);};
-  walk(json);
-}
 /* ---------- Zeitraum-Abfragen (1× pro Tag) ---------- */
 const firstDay = Object.keys(out.days).filter(d => out.days[d].steps != null || out.days[d].sleepS != null).sort()[0];
 const holes = !firstDay || firstDay > addD(FROM, 7);
@@ -185,21 +168,8 @@ for (let i = 0; i < (HEAVY ? 3 : 1); i++) {
 }
 if (HEAVY) {
 absorbWeight(await get(`/weight-service/weight/range/${addD(TODAY, -14)}/${TODAY}`));
-absorbTraining(await get(`/metrics-service/metrics/trainingreadiness/${TODAY}`), TODAY);
-/* weitere Werte – ob die Personal API sie liefert, steht im Actions-Log (Status pro Abfrage) */
-for (let i = 0; i < 2; i++) {
-  const d = addD(TODAY, -i);
-  absorb(await get(`/wellness-service/wellness/daily/spo2/${d}`), d);
-  absorb(await get(`/wellness-service/wellness/daily/respiration/${d}`), d);
-  absorb(await get(`/usersummary-service/usersummary/hydration/daily/${d}`), d);
-}
-absorb(await get(`/fitnessage-service/fitnessage/${TODAY}`), TODAY);
-absorb(await get(`/metrics-service/metrics/endurancescore?calendarDate=${TODAY}`), TODAY);
-absorb(await get(`/metrics-service/metrics/hillscore?calendarDate=${TODAY}`), TODAY);
-absorb(await get(`/metrics-service/metrics/racepredictions/latest`), TODAY);
-absorb(await get(`/biometric-service/biometric/latestLactateThreshold`), TODAY);
-absorb(await get(`/weight-service/weight/dateRange?startDate=${addD(TODAY, -30)}&endDate=${TODAY}`));
-absorbTraining(await get(`/metrics-service/metrics/trainingstatus/aggregated/${TODAY}`), TODAY);
+/* Nicht mehr abgefragt (liefert die Personal API nicht, immer 404): Trainingsbereitschaft, Trainingszustand,
+   SpO2, Atmung, Trinkmenge, Fitnessalter, Ausdauer-/Hill-Score, Rennprognose, Laktatschwelle */
 }
 
 /* ---------- Aktivitäten ---------- */
@@ -348,55 +318,7 @@ async function details(a) {
   const zb = await getBuf(`/download-service/files/activity/${a.id}`);
   if (zb) { try { const fb = unzipFit(zb); if (fb) { const fd = fitToDet(readFit(fb)); if (fd.pl || fd.s) { fd.v = 2; fd.src = 'fit'; return fd; } } } catch (e) { console.log('FIT nicht lesbar:', String(e && e.message || e).slice(0, 80)); } }
   const d = { v: 2 };
-  const det = await get(`/activity-service/activity/${a.id}/details?maxChartSize=1200&maxPolylineSize=2000`);
-  if (det && typeof det === 'object') {
-    const idx = {}; (det.metricDescriptors || []).forEach(m => { if (m && m.key != null) idx[m.key] = m.metricsIndex; });
-    const rows = (det.activityDetailMetrics || []).map(r => r && r.metrics).filter(Array.isArray);
-    const col = k => idx[k] == null ? null : rows.map(r => r[idx[k]]);
-    const dist = col('sumDistance'), time = col('sumDuration') || col('sumElapsedDuration'), hr = col('directHeartRate'), spd = col('directSpeed') || col('directGradeAdjustedSpeed'), ele = col('directElevation'), cad = col('directRunCadence') || col('directDoubleCadence'), pw = col('directPower');
-    if (dist && time) {
-      const n = rows.length, keep = thin([...Array(n).keys()], 250);
-      const pick = (c, f) => c ? keep.map(i => (c[i] == null || !Number.isFinite(Number(c[i]))) ? null : f(Number(c[i]))) : null;
-      d.s = { d: pick(dist, v => R(v, 1)), t: pick(time, v => R(v, 1)), hr: pick(hr, v => Math.round(v)), sp: pick(spd, v => R(v, 100)), el: pick(ele, v => R(v, 10)), cd: pick(cad, v => Math.round(v)), pw: pick(pw, v => Math.round(v)) };
-      for (const k of Object.keys(d.s)) if (!d.s[k]) delete d.s[k];
-    }
-    let poly = det.geoPolylineDTO && Array.isArray(det.geoPolylineDTO.polyline) ? det.geoPolylineDTO.polyline.map(p => [p.lat, p.lon]) : null;
-    if ((!poly || !poly.length) && idx.directLatitude != null) poly = rows.map(r => [r[idx.directLatitude], r[idx.directLongitude]]);
-    if (poly) { poly = poly.filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 90); if (poly.length > 1) d.pl = thin(poly, 350).map(p => [R(p[0], 1e5), R(p[1], 1e5)]); }
-  }
-  /* Ersatz, wenn die Detail-Abfrage keine Strecke liefert: Polyline, sonst GPX-Export */
-  if (!d.pl) {
-    const pj = await get(`/activity-service/activity/${a.id}/polyline/full-resolution/`);
-    const arr = pj && (pj.polyline || (pj.geoPolylineDTO && pj.geoPolylineDTO.polyline));
-    if (Array.isArray(arr)) { const pp = arr.map(p => [p.lat, p.lon]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1])); if (pp.length > 1) d.pl = thin(pp, 350).map(p => [R(p[0], 1e5), R(p[1], 1e5)]); }
-  }
-  if (!d.pl || !d.s) {
-    const gpx = await getText(`/download-service/export/gpx/activity/${a.id}`, 'application/gpx+xml, application/xml, */*');
-    if (gpx && /<trkpt/.test(gpx)) {
-      const pts = [...gpx.matchAll(/<trkpt[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"[^>]*>([\s\S]*?)<\/trkpt>/g)].map(m => {
-        const b = m[3], num = re => { const x = b.match(re); return x ? Number(x[1]) : null; };
-        const tm = b.match(/<time>([^<]+)<\/time>/);
-        return { lat: Number(m[1]), lon: Number(m[2]), el: num(/<ele>([-\d.]+)<\/ele>/), t: tm ? Date.parse(tm[1]) / 1000 : null, hr: num(/<(?:\w+:)?hr>(\d+)</), cd: num(/<(?:\w+:)?cad>(\d+)</) };
-      }).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
-      if (pts.length > 1) {
-        if (!d.pl) d.pl = thin(pts.map(p => [p.lat, p.lon]), 350).map(p => [R(p[0], 1e5), R(p[1], 1e5)]);
-        if (!d.s && pts[0].t != null) {
-          const rad = x => x * Math.PI / 180; let dist = 0; const t0 = pts[0].t;
-          const rows = pts.map((p, i) => { if (i) { const q = pts[i - 1], dl = rad(p.lat - q.lat), dn = rad(p.lon - q.lon), h = Math.sin(dl / 2) ** 2 + Math.cos(rad(q.lat)) * Math.cos(rad(p.lat)) * Math.sin(dn / 2) ** 2; dist += 2 * 6371000 * Math.asin(Math.sqrt(h)); } return { d: dist, t: (p.t ?? t0) - t0, hr: p.hr, el: p.el, cd: p.cd != null && p.cd < 130 ? p.cd * 2 : p.cd }; });
-          const keep = thin([...Array(rows.length).keys()], 250);
-          const sp = keep.map((i, j) => { const a0 = rows[Math.max(0, i - 8)], b0 = rows[Math.min(rows.length - 1, i + 8)]; const dt = b0.t - a0.t; return dt > 0 ? R((b0.d - a0.d) / dt, 100) : null; });
-          d.s = { d: keep.map(i => R(rows[i].d, 1)), t: keep.map(i => R(rows[i].t, 1)), sp, hr: keep.map(i => rows[i].hr ?? null), el: keep.map(i => rows[i].el != null ? R(rows[i].el, 10) : null), cd: keep.map(i => rows[i].cd ?? null) };
-          for (const k of ['hr', 'el', 'cd']) if (!d.s[k].some(v => v != null)) delete d.s[k];
-          d.src = 'gpx';
-        }
-      }
-    }
-  }
-  const sp = await get(`/activity-service/activity/${a.id}/splits`);
-  const laps = sp && (sp.lapDTOs || sp.laps);
-  if (Array.isArray(laps) && laps.length) d.laps = laps.slice(0, 120).map(l => ({ d: R(l.distance || 0, 1), t: R(l.duration || l.movingDuration || 0, 1), hr: Math.round(l.averageHR || 0) || undefined, mx: Math.round(l.maxHR || 0) || undefined, up: l.elevationGain != null ? Math.round(l.elevationGain) : undefined, dn: l.elevationLoss != null ? Math.round(l.elevationLoss) : undefined, cd: Math.round(l.averageRunCadence || l.averageRunningCadenceInStepsPerMinute || 0) || undefined }));
-  const z = await get(`/activity-service/activity/${a.id}/hrTimeInZones`);
-  if (Array.isArray(z) && z.length) d.z = z.slice(0, 7).map(x => ({ n: x.zoneNumber, s: Math.round(x.secsInZone || 0), lo: x.zoneLowBoundary }));
+  /* Ohne FIT nur die Zusammenfassung – details, splits, Pulszonen, Polyline und GPX gibt die Personal API nicht heraus */
   const sm = await get(`/activity-service/activity/${a.id}`);
   const S = sm && (sm.summaryDTO || sm.summary);
   if (S && typeof S === 'object') { d.sum = {}; for (const [k, v] of Object.entries(S)) if (typeof v === 'number' && Number.isFinite(v) && /elevation|cadence|stride|groundContact|verticalOsc|verticalRatio|power|trainingEffect|temperature|maxSpeed|averageSpeed|maxHR|averageHR|calories|respiration|steps|performance|stamina|bodyBattery|water/i.test(k)) d.sum[k] = R(v, 100); }
@@ -430,7 +352,7 @@ const vo2Run = acts.find(a => /run/i.test(a.type) && a.vO2MaxValue > 20);
 const lastVo2 = Object.keys(out.days).sort().reverse().map(d => out.days[d].vo2).find(Number.isFinite);
 const payload = {
   v: 2, ts: out.ts, full: out.full, heavy: out.heavy, actsDeep: out.actsDeep, days: out.days, acts, detIds: Object.keys(out.det), detMap: Object.keys(out.det).filter(k => out.det[k].pl),
-  diag: { calls: { ...((prev && prev.diag && prev.diag.calls) || {}), ...stat }, pg: pg.length ? pg : (prev && prev.diag && prev.diag.pg) || [], last: HEAVY ? 'gross' : 'klein', oldestAct: acts.length ? acts[acts.length - 1].startTimeLocal.slice(0, 10) : null, firstDay: Object.keys(out.days).sort()[0] || null,
+  diag: { calls: HEAVY ? stat : { ...((prev && prev.diag && prev.diag.calls) || {}), ...stat }, pg: pg.length ? pg : (prev && prev.diag && prev.diag.pg) || [], last: HEAVY ? 'gross' : 'klein', oldestAct: acts.length ? acts[acts.length - 1].startTimeLocal.slice(0, 10) : null, firstDay: Object.keys(out.days).sort()[0] || null,
     types: Object.entries(acts.reduce((m, a) => { m[a.type] = (m[a.type] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]) },
   vo2: lastVo2 ?? (vo2Run ? vo2Run.vO2MaxValue : null),
   runs: acts.filter(a => /run/i.test(a.type) && a.distance > 300).slice(0, 40).map(a => ({ gid: a.id, day: a.startTimeLocal.slice(0, 10), km: Math.round(a.distance / 10) / 100, min: Math.round((a.duration || a.movingDuration || 0) / 6) / 10, hr: Math.round(a.averageHR || 0), name: a.activityName || '' }))
