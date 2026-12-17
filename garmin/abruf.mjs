@@ -81,7 +81,7 @@ const ALIAS = {
   totalSteps: 'steps', totalDistanceMeters: 'distM', totalKilocalories: 'kcal', activeKilocalories: 'akcal',
   floorsAscended: 'floors', restingHeartRate: 'rhr', restingHeartRateValue: 'rhr', minHeartRate: 'hrMin', maxHeartRate: 'hrMax',
   averageStressLevel: 'stress', overallStressLevel: 'stress', maxStressLevel: 'stressMax',
-  bodyBatteryHighestValue: 'bbHigh', bodyBatteryLowestValue: 'bbLow', bodyBatteryAtWakeTime: 'bbWake',
+  bodyBatteryHighestValue: 'bbHigh', bodyBatteryLowestValue: 'bbLow', bodyBatteryAtWakeTime: 'bbWake', bodyBatteryMostRecentValue: 'bbNow', mostRecentValue: 'bbNow',
   bodyBatteryChargedValue: 'bbCharged', bodyBatteryDrainedValue: 'bbDrained', charged: 'bbCharged', drained: 'bbDrained',
   moderateIntensityMinutes: 'modMin', vigorousIntensityMinutes: 'vigMin',
   sleepTimeSeconds: 'sleepS', deepSleepSeconds: 'deepS', lightSleepSeconds: 'lightS', remSleepSeconds: 'remS', awakeSleepSeconds: 'awakeS',
@@ -103,7 +103,7 @@ const ALIAS = {
   time5K: 'pr5k', time10K: 'pr10k', timeHalfMarathon: 'prHm', timeMarathon: 'prM'
 };
 const LIMIT = { steps: [0, 200000], distM: [0, 300000], kcal: [0, 20000], akcal: [0, 15000], floors: [0, 1000], rhr: [25, 130], hrMin: [20, 150], hrMax: [50, 230],
-  stress: [0, 100], stressMax: [0, 100], bbHigh: [0, 100], bbLow: [0, 100], bbWake: [0, 100], bbCharged: [0, 100], bbDrained: [0, 100], modMin: [0, 1440], vigMin: [0, 1440],
+  stress: [0, 100], stressMax: [0, 100], bbHigh: [0, 100], bbLow: [0, 100], bbWake: [0, 100], bbNow: [0, 100], bbCharged: [0, 100], bbDrained: [0, 100], modMin: [0, 1440], vigMin: [0, 1440],
   sleepS: [0, 57600], deepS: [0, 57600], lightS: [0, 57600], remS: [0, 57600], awakeS: [0, 57600], resp: [4, 40], sleepStress: [0, 100], spo2: [50, 100],
   hrv: [5, 250], hrvWeek: [5, 250], hrvHigh: [5, 300], hrvBalLow: [5, 250], hrvBalUp: [5, 250], vo2: [20, 95], fitAge: [10, 100], age: [10, 100], sleepScore: [0, 100],
   spo2Low: [50, 100], respLow: [4, 40], respHigh: [4, 60], actS: [0, 86400], hiActS: [0, 86400], sedS: [0, 86400], stepGoal: [0, 100000], iminGoal: [0, 3000], floorGoal: [0, 500],
