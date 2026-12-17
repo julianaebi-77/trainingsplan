@@ -1,0 +1,47 @@
+# Holt jede Stunde deine Garmin-Daten, verschlüsselt sie und veröffentlicht die Webseite.
+# Braucht die Secrets GARMIN_API_KEY und TP_DATA_KEY sowie Settings → Pages → Source: GitHub Actions.
+name: Garmin und Webseite
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7 4-20 * * *'   # jede Stunde 5:07–21:07 Uhr (Winterzeit), 6:07–22:07 Uhr (Sommerzeit)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Webseite zusammenstellen
+        run: |
+          mkdir _site
+          rsync -a --exclude '.git' --exclude '.github' --exclude '_site' --exclude 'garmin-sync.mjs' ./ _site/
+
+      - name: Garmin-Daten holen und verschlüsseln
+        continue-on-error: true
+        env:
+          GARMIN_API_KEY: ${{ secrets.GARMIN_API_KEY }}
+          TP_DATA_KEY: ${{ secrets.TP_DATA_KEY }}
+        run: node garmin-sync.mjs _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
