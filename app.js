@@ -223,7 +223,7 @@ function planRun(row,c){
 function basePlan(d,c){
  const i=dayIdx(d),D=c.days,row=PLAN_MAP[key(d)];
  if(row)return planRun(row,c);
- if(i===D.A)return GYM('A'); if(i===D.B)return GYM('B');
+ if(i===D.A)return GYM('A'); if(i===D.B)return GYM('B'); if(D.C>=0&&i===D.C)return GYM('C');
  return REST;
 }
 const effective=(d,c,ov)=>ov[key(d)]||basePlan(d,c);
@@ -463,12 +463,13 @@ const DRE=/^\d{4}-\d{2}-\d{2}$/,TIDS=['A','B','C'];
 const cs=(v,max)=>typeof v==='string'?v.slice(0,max):'';
 const cn=(v,lo,hi,def)=>{const x=Number(v);return Number.isFinite(x)?Math.min(hi,Math.max(lo,x)):def;};
 const okObj=o=>o&&typeof o==='object'&&!Array.isArray(o);
-const DEFAULT_DAYS={A:0,B:2,Q:1,E:3,L:5,X:-1};const GYM_DAYS=[0,2,4,6];
+const DEFAULT_DAYS={A:0,B:2,C:4,Q:1,E:3,L:5,X:-1};const GYM_DAYS=[0,2,4,6];
 const fresh=()=>({settings:{race:'2027-04-11',raceName:'Zürich Marathon',target:210,pb10k:2741,startLong:16,planStart:key(weekStart(new Date())),days:Object.assign({},DEFAULT_DAYS),gLast:0,gSeen:0,gKey:'',planV:2,startW:{}},sessions:[],runs:[],readiness:{},overrides:{},active:null,customEx:[],exMuscles:{},exNotes:{}});
 function cleanDays(d){
  const out=Object.assign({},DEFAULT_DAYS);if(!okObj(d))return out;
  const a=Math.round(cn(d.A,0,6,0)),b=Math.round(cn(d.B,0,6,2));
  out.A=GYM_DAYS.includes(a)?a:0;out.B=GYM_DAYS.includes(b)&&b!==out.A?b:GYM_DAYS.find(x=>x!==out.A&&x!==4)||2;
+ const cc=d.C===undefined?4:Math.round(cn(d.C,-1,6,-1));out.C=GYM_DAYS.includes(cc)&&cc!==out.A&&cc!==out.B?cc:-1;
  return out;
 }
 function cleanSession(x){
@@ -533,7 +534,7 @@ const sessionsOn=d=>state.sessions.filter(x=>key(new Date(x.ts))===key(d));
 const runsOn=d=>state.runs.filter(x=>x.day===key(d));
 const isDone=(s,d)=>s.type==='gym'?(()=>{const a=weekStart(d).getTime(),b=a+7*DAY;return state.sessions.some(x=>x.t===s.t&&x.ts>=a&&x.ts<b);})():(s.type==='run'?runsOn(d).length>0:false);
 function info(s){
- if(s.type==='gym'){const t=tpl(s.t);return {cls:'gym',dot:'k-gym',icon:I.dumbbell,kicker:'Gym',title:t.title,big:'',details:t.focus,chips:[`${t.items.length} Übungen`,`ca. ${t.min} min`]};}
+ if(s.type==='gym'){const t=tpl(s.t);return {cls:'gym g'+s.t,dot:'k-gym',icon:I.dumbbell,kicker:'Gym',title:t.title,big:'',details:t.focus,chips:[`${t.items.length} Übungen`,`ca. ${t.min} min`]};}
  if(s.type==='run')return {cls:'run',dot:s.opt?'k-opt':'k-run',icon:s.kind==='wettkampf'?I.flag:I.track,kicker:s.kind==='wettkampf'?'Renntag':(s.opt?'Laufen · optional':'Laufen'),title:KIND[s.kind].t,big:num(s.km),details:s.details,chips:[]};
  if(s.type==='hyrox')return {cls:'hyrox',dot:'k-hyrox',icon:I.fire,kicker:'Hyrox',title:'Hyrox mit Kollegen',big:'',details:'Zählt als harte Einheit für die Beine.',chips:[]};
  return {cls:'rest',dot:'k-rest',icon:I.bed,kicker:'Ruhetag',title:'Erholung',big:'',details:'Optional: Training C (Arme und Schultern).',chips:[]};
@@ -565,28 +566,76 @@ function runChips(r,p){
  if(r.kind==='wettkampf')out.push(`Pace ${mmss(p.mp)} /km`);
  return out;
 }
+/* Tagesform-Analyse: Faktoren bewerten (+1 gut, 0 mittel, −1 schlecht), Stufe aus readiness(),
+   dann Belastung (ACWR = Last 7 T ÷ (Last 28 T ÷ 4)) und Vortag berücksichtigen, Empfehlung über adapt() */
+const LV_ORDER=['rot','gelb','gruen','top'];
+function dayCheck(planned,today){
+ const tk=key(today),e=state.readiness[tk],rd0=readiness(e,tk),g=gday(tk)||{},f=[],shin=shinRecent();
+ const add=(t,v,q)=>f.push({t,v,q});
+ if(e){
+  if(g.sleepScore!=null){const v=g.sleepScore;add('Schlaf',`Score ${Math.round(v)}${g.sleepS?' · '+fmtH(g.sleepS)+' h':''}`,v>=80?1:(v>=60?0:-1));}
+  else if(e.sleep>0)add('Schlaf',`${hrs(e.sleep)} h`,e.sleep>=7?1:(e.sleep>=6?0:-1));
+  if(e.bb>0)add('Body Battery',`${Math.round(e.bb)} am Morgen`,e.bb>=70?1:(e.bb>=40?0:-1));
+  const HSN={BALANCED:'ausgeglichen',UNBALANCED:'unausgeglichen',LOW:'niedrig',POOR:'schlecht'},HSQ={BALANCED:1,UNBALANCED:0,LOW:-1,POOR:-1};
+  if(e.hrv>0&&rd0.hb){const d=(e.hrv-rd0.hb)/rd0.hb*100;add('HRV',`${Math.round(e.hrv)} ms · ${d>=0?'+':'−'}${Math.abs(Math.round(d))} % zu Ø 7 T`,d>=-5?1:(d>=-12?0:-1));}
+  else if(g.hrvStatus)add('HRV',`${g.hrv?Math.round(g.hrv)+' ms · ':''}${HSN[g.hrvStatus]||esc(g.hrvStatus.toLowerCase())}`,HSQ[g.hrvStatus]!=null?HSQ[g.hrvStatus]:0);
+  if(e.rhr>0&&rd0.rb){const d=e.rhr-rd0.rb;add('Ruhepuls',`${Math.round(e.rhr)} bpm · ${d>=0?'+':'−'}${Math.abs(Math.round(d))} zu Ø 7 T`,d<=2?1:(d<=5?0:-1));}
+ }
+ let ac=0,ch=0;for(let i=1;i<=28;i++){const v=loadOn(key(addDays(today,-i)));if(i<=7)ac+=v;ch+=v;}
+ const r=ch>0?ac/(ch/4):null,yl=loadOn(key(addDays(today,-1))),avg=ch/28;
+ if(r!=null)add('Belastung 7 Tage',`${Math.round(r*100)} % deines Schnitts`,r<=1.2?(r<0.7?0:1):(r<=1.45?0:-1));
+ const yHard=yl>0&&avg>0&&yl>=avg*2.5;
+ if(yHard)add('Gestern',`harte Einheit · Last ${Math.round(yl)}`,0);
+ if(shin)add('Schienbein',`${shin.shin}/10 am ${fmtDM(parseKey(shin.day))}`,-1);
+ let lv=rd0?rd0.lv:null;const hard=planned.type==='run'&&KIND[planned.kind]&&KIND[planned.kind].hard;
+ const down=x=>LV_ORDER[Math.max(0,LV_ORDER.indexOf(x)-1)];
+ if(r!=null&&r>1.45){lv=lv?(lv==='rot'?'rot':(LV_ORDER.indexOf(lv)>1?'gelb':lv)):'gelb';}
+ if(yHard&&hard&&lv)lv=lv==='top'?'gruen':(lv==='gruen'&&rd0&&rd0.R<70?'gelb':lv);
+ const rd=lv?Object.assign({},rd0||{R:null},{lv}):null;
+ const ad=adapt(planned,rd,shin);
+ const bad=f.filter(x=>x.q<0).map(x=>x.t),mid=f.filter(x=>x.q===0).map(x=>x.t);
+ const list=a=>a.length>1?a.slice(0,-1).join(', ')+' und '+a[a.length-1]:a[0];
+ let sum;
+ if(!f.length)sum='Noch keine Werte von heute. Sobald Garmin synchronisiert hat, prüfe ich Schlaf, HRV, Body Battery, Ruhepuls und Belastung.';
+ else if(ad.changed)sum=`${list(bad.length?bad:mid)} ${(bad.length?bad:mid).length>1?'sprechen':'spricht'} heute gegen die volle Einheit.`;
+ else if(bad.length||mid.length)sum=`${list(bad.concat(mid))} nicht ganz optimal, aber im Rahmen – du kannst wie geplant trainieren.`;
+ else sum='Alle Werte im grünen Bereich – trainiere wie geplant.';
+ return {f,rd,lv,ad,sum,changed:ad.changed};
+}
+function recoBox(planned,dc){
+ if(planned.type==='rest')return '';
+ const a=dc.ad.s,L=dc.lv?LEVEL[dc.lv]:null;
+ let main;
+ if(planned.type==='run')main=dc.changed?`<b>${esc(KIND[a.kind].t)} · ${km(a.km)}</b><p>${esc(brief(a))}</p>`:`<b>Wie geplant</b><p>${esc(KIND[planned.kind].t)} · ${km(planned.km)}</p>`;
+ else main=`<b>${dc.changed?'Angepasst':'Wie geplant'}</b>${dc.ad.note&&!/Check-in/.test(dc.ad.note)?`<p>${esc(dc.ad.note.replace(/^.*?:\s*/,'').replace(/^Wenig Erholung:\s*/,''))}</p>`:''}`;
+ const why=dc.f.length?`<ul class="why">${dc.f.map(x=>`<li class="q${x.q<0?'b':(x.q>0?'g':'m')}"><span>${x.t}</span><em>${x.v}</em></li>`).join('')}</ul>`:'';
+ return `<div class="reco${dc.changed?' chg':''}"><div class="rk"><span>Empfehlung nach Tagesform</span>${L?`<i style="background:${L.c}">${L.t}</i>`:''}</div>${main}<p class="rsum">${esc(dc.sum)}</p>${why}</div>`;
+}
 let selDay=null;
 function vToday(){
- const c=ctx(),today=sod(new Date()),tk=key(today),planned=effective(today,c,state.overrides),e=state.readiness[tk],rd=readiness(e,tk),ad=adapt(planned,rd,shinRecent()),f=info(ad.s);
+ const c=ctx(),today=sod(new Date()),tk=key(today),planned=effective(today,c,state.overrides),e=state.readiness[tk],dc=dayCheck(planned,today),rd=dc.rd||readiness(e,tk),f=info(planned),pdone=isDone(planned,today);
  let acts='';
  if(isDone(planned,today))acts=`<span class="donechip">${I.check} Erledigt</span><button class="btn sec" data-act="dayMenu" data-k="${tk}">${I.edit} Ändern</button>`;
  else if(planned.type==='gym')acts=`<button class="btn pri" data-act="start" data-t="${planned.t}">${I.play} Starten</button><button class="btn sec" data-act="dayMenu" data-k="${tk}">${I.edit} Ändern</button>`;
  else if(planned.type==='run')acts=`<button class="btn pri" data-act="logRun" data-k="${tk}">${I.pen} Eintragen</button><button class="btn sec" data-act="dayMenu" data-k="${tk}">${I.edit} Ändern</button>`;
  else if(planned.type==='hyrox')acts=`<button class="btn sec" data-act="dayMenu" data-k="${tk}">${I.edit} Ändern</button>`;
  else acts=sessionsOn(today).some(x=>x.t==='C')?`<span class="donechip">${I.check} Training C erledigt</span>`:`<button class="btn pri" data-act="start" data-t="C">${I.plus} Training C</button><button class="btn sec" data-act="dayMenu" data-k="${tk}">${I.edit} Ändern</button>`;
- const chips=(ad.s.type==='run'?runChips(ad.s,c.p):f.chips).map(x=>`<span class="chip">${esc(x)}</span>`).join('');
- const hero=`<section class="hero ${f.cls}${ad.s.type==='run'?' kh-'+ad.s.kind:''}"><div class="hk">${f.icon}<span>${esc(f.kicker)}</span></div><div class="hrow"><h2>${esc(f.title)}</h2>${f.big?`<div class="hbig num">${f.big}<small>km</small></div>`:''}</div>${ad.s.type==='run'?`<p class="hbrief">${esc(brief(ad.s))}</p><details class="hdet"><summary>Ablauf</summary><p>${esc(f.details)}</p></details>`:`<p>${esc(f.details)}</p>`}${chips?`<div class="chips">${chips}</div>`:''}${ad.note?`<p class="note">${esc(ad.note)}</p>`:''}<div class="acts">${acts}</div></section>`;
- const tile=(label,val,unit,field,fmt,extra)=>{const sv=series(field,7);return `<div class="tile"><span>${label}</span><b class="num">${val}${unit?`<small>${unit}</small>`:''}</b><em>${extra||'&nbsp;'}</em>${spark(sv)}</div>`;};
+ const chips=(planned.type==='run'?runChips(planned,c.p):f.chips).map(x=>`<span class="chip">${esc(x)}</span>`).join('');
+ const hero=`<section class="hero ${f.cls}${planned.type==='run'?' kh-'+planned.kind:''}"><div class="hk">${f.icon}<span>${planned.type!=='rest'?'Geplant · ':''}${esc(f.kicker)}</span></div><div class="hrow"><h2>${esc(f.title)}</h2>${f.big?`<div class="hbig num">${f.big}<small>km</small></div>`:''}</div>${planned.type==='run'?`<p class="hbrief">${esc(brief(planned))}</p><details class="hdet"><summary>Ablauf</summary><p>${esc(f.details)}</p></details>`:`<p>${esc(f.details)}</p>`}${chips?`<div class="chips">${chips}</div>`:''}${pdone?'':recoBox(planned,dc)}<div class="acts">${acts}</div></section>`;
+ const tile=(label,val,unit,field,fmt,extra)=>{const sv=series(field,7);return `<button class="tile tbtn" data-act="metric" data-m="${field}"><span>${label}</span><b class="num">${val}${unit?`<small>${unit}</small>`:''}</b><em>${extra||'&nbsp;'}</em>${spark(sv)}</button>`;};
  const dev=(v,b)=>v>0&&b?`${v>=b?'↑':'↓'} Ø ${Math.round(b)}`:'Ø fehlt';
- const vo2=lastVal('vo2');
- const tiles=`<div class="tiles">${tile('Body Battery',e?e.bb:'–','','bb')}${tile('Schlaf',e?hrs(e.sleep):'–',e?'h':'','sleep')}${tile('HRV',e&&e.hrv?e.hrv:'–',e&&e.hrv?'ms':'','hrv',null,e&&e.hrv?dev(e.hrv,rd.hb):'')}${tile('Ruhepuls',e&&e.rhr?e.rhr:'–',e&&e.rhr?'bpm':'','rhr',null,e&&e.rhr?dev(e.rhr,rd.rb):'')}${tile('VO₂max',vo2?num(vo2.v):'–','','vo2',null,vo2?'am '+fmtDM(parseKey(vo2.k)):'')}<div class="tile"><span>Bereitschaft</span><b class="num">${rd?Math.round(rd.R):'–'}</b><em>${rd?LEVEL[rd.lv].t:'kein Check-in'}</em>${spark([6,5,4,3,2,1,0].map(i=>{const k=key(addDays(today,-i)),x=state.readiness[k];const r=readiness(x,k);return r?r.R:0;}))}</div></div>`;
- const recov=`<section class="card"><div class="chead"><h3>Erholung</h3><button class="lnk" data-act="checkin">${e?'Werte ändern':'Check-in'}</button></div>${(!state.settings.gKey&&(!e||e.src!=='garmin'))?`<button class="btn accent full gbtn" data-act="garminPaste">${I.check} Garmin-Daten übernehmen</button>`:''}<div class="rec">${ring(rd)}<div>${rd?`<div class="lvl" style="color:${LEVEL[rd.lv].c}">${LEVEL[rd.lv].t} – ${LEVEL[rd.lv].d}</div><p class="mut sm" style="margin:4px 0 0">${e.src==='garmin'?'Von Garmin':'Von Hand eingetragen'}${rd.sH!=null?' · mit HRV':''}${rd.pen?` · Ruhepuls erhöht (−${Math.round(rd.pen)})`:''}</p>`:`<div class="lvl">Noch kein Check-in</div><p class="mut sm" style="margin:4px 0 0">Garmin-Werte übernehmen oder von Hand eintragen.</p>`}</div></div>${tiles}</section>`;
+ const T=key(today),G=(k=>gday(k))(T)||{},lv=id=>mLast(id),HS={BALANCED:'Ausge&shy;glichen',UNBALANCED:'Unaus&shy;geglichen',LOW:'Niedrig',POOR:'Schlecht'},TL={POOR:'schlecht',LOW:'niedrig',MODERATE:'mittel',HIGH:'hoch',PRIME:'optimal'};
+ const hrvG=(G.hrvStatus?G:gday(key(addDays(today,-1)))||{}),ts=trainStatus(),trv=METRICS.trReady.get(T);
+ const ft=(id,label,val,unit,sub)=>{const sv=mSeries(id,7).map(p=>p.v||0),tx=typeof val==='string'&&/[A-Za-zÄÖÜäöü]/.test(val);return `<button class="tile tbtn" data-act="metric" data-m="${id}"><span>${label}</span><b class="num${tx?' txt':''}">${val}${unit&&val!=='–'?`<small>${unit}</small>`:''}</b><em>${sub||'&nbsp;'}</em>${spark(sv)}</button>`;};
+ const vB=lv('bb'),vS=lv('sleepScore'),vH=lv('hrv'),vV=lv('vo2'),vSt=lv('steps'),vK=lv('kcal'),vW=lv('weight');
+ const tiles=`<div class="tiles t3">${ft('bb','Body Battery',vB?Math.round(vB.v):'–','',vB&&G.bbHigh!=null?`max ${Math.round(G.bbHigh)}`:'')}${ft('sleepScore','Schlaf-Score',vS?Math.round(vS.v):'–','',G.sleepS?fmtH(G.sleepS)+' h':'')}${ft('hrv','HRV-Status',hrvG.hrvStatus?(HS[hrvG.hrvStatus]||hrvG.hrvStatus):(vH?Math.round(vH.v):'–'),hrvG.hrvStatus?'':'ms',vH?`${Math.round(vH.v)} ms`+(hrvG.hrvWeek?` · Ø ${Math.round(hrvG.hrvWeek)}`:''):'')}${ft('trReady','Trainings&shy;bereit&shy;schaft',trv!=null?Math.round(trv):'–','',G.trReady!=null?(G.trLevel?(TL[G.trLevel.toUpperCase()]||esc(G.trLevel.toLowerCase())):'Garmin'):(trv!=null?'berechnet':''))}${ft('load','Trainings&shy;zustand',ts?ts.t:'–','',ts?(ts.src==='Garmin'?'Garmin':'berechnet'):'zu wenig Daten')}${ft('vo2','VO₂max',vV?num(Math.round(vV.v*10)/10):'–','',vV?fmtDM(parseKey(vV.k)):'')}${ft('steps','Schritte',vSt?thou(vSt.v):'–','',vSt&&vSt.k===T?'heute':(vSt?fmtDM(parseKey(vSt.k)):''))}${ft('kcal','Kalorien',vK?thou(vK.v):'–','',vK?`kcal${G.akcal!=null?` · ${thou(G.akcal)} aktiv`:''}`:'')}${ft('weight','Gewicht',vW?num(Math.round(vW.v*10)/10):'–','kg',vW?fmtDM(parseKey(vW.k)):'')}</div>`;
+ const recov=`<section class="card"><div class="chead"><h3>Tagesform</h3>${state.settings.gKey?(state.settings.gLast?`<span class="mut sm">Garmin · ${new Date(state.settings.gLast).toTimeString().slice(0,5)}</span>`:''):`<button class="lnk" data-act="checkin">${e?'Werte ändern':'Check-in'}</button>`}</div>${(!state.settings.gKey&&(!e||e.src!=='garmin'))?`<button class="btn accent full gbtn" data-act="garminPaste">${I.check} Garmin-Daten übernehmen</button>`:''}<div class="rec">${ring(rd)}<div>${rd?`<div class="lvl" style="color:${LEVEL[rd.lv].c}">${LEVEL[rd.lv].t} – ${LEVEL[rd.lv].d}</div><p class="mut sm" style="margin:4px 0 0">Plan passt sich daran an${rd.pen?` · Ruhepuls erhöht`:''}</p>`:`<div class="lvl">Noch keine Werte</div><p class="mut sm" style="margin:4px 0 0">Sobald Garmin-Daten da sind, passt sich der Plan an.</p>`}</div></div>${tiles}</section>`;
  if(!selDay||weekStart(parseKey(selDay)).getTime()!==weekStart(today).getTime())selDay=tk;
  const SHORT={locker:'Z2',intervall:'Interv.',tempo:'Tempo',mp:'MP',longRun:'Long',test:'Test',erholung:'Erhol.',wettkampf:'Rennen'};
  let wkKm=0;
  const days=weekDates(today).map(d=>{const s=effective(d,c,state.overrides),k=key(d),dn=isDone(s,d);if(s.type==='run'&&!s.opt)wkKm+=s.km;
   const tag=s.type==='gym'?`<b>Gym</b><small>${s.t}</small>`:(s.type==='run'?`<b>${s.opt?'opt.':SHORT[s.kind]}</b><small>${num(s.km)} km</small>`:(s.type==='hyrox'?'<b>Hyrox</b>':'<b>Frei</b>'));
-  const cls=s.type==='gym'?'t-gym':(s.type==='run'?(s.opt?'t-opt kc-'+s.kind:'t-run kc-'+s.kind):(s.type==='hyrox'?'t-hyx':'t-rest'));
+  const cls=s.type==='gym'?'t-gym g'+s.t:(s.type==='run'?(s.opt?'t-opt kc-'+s.kind:'t-run kc-'+s.kind):(s.type==='hyrox'?'t-hyx':'t-rest'));
   return `<button class="dayb ${k===tk?'today':''} ${k===selDay?'sel':''} ${d<today?'past':''}" data-act="selDay" data-k="${k}" aria-label="${WDL[dayIdx(d)]}: ${esc(shortName(s))}${dn?', erledigt':''}"><span class="wl">${WD[dayIdx(d)]}</span><span class="dn num">${d.getDate()}</span><span class="dtag ${cls} ${dn?'dn-ok':''}">${dn?`<i class="okm">${I.check}</i>`:''}${tag}</span></button>`;}).join('');
  const sd=parseKey(selDay),ss=effective(sd,c,state.overrides),moved=!!state.overrides[selDay];
  const detail=`<div class="seld"><div><b>${WDL[dayIdx(sd)]} · ${esc(shortName(ss))}</b><small>${esc(ss.type==='run'?brief(ss):info(ss).details)}</small>${isDone(ss,sd)?`<span class="badge">${I.check} erledigt</span>`:(moved?`<span class="badge moved">${I.swap} geändert</span>`:'')}</div>${sd>=today?`<button class="btn line" data-act="dayMenu" data-k="${selDay}">Ändern</button>`:''}</div>`;
@@ -602,11 +651,11 @@ function vGym(){
  const ws=weekStart(new Date()).getTime(),done=new Set(state.sessions.filter(s=>s.ts>=ws).map(s=>s.t));
  const cards=TEMPLATES.map(t=>{const last=state.sessions.filter(s=>s.t===t.id).sort((a,b)=>b.ts-a.ts)[0],act=state.active&&state.active.t===t.id;
   const strip=t.items.map(it=>{const e=EX[it.ex];return `<button class="exs" data-act="exInfo" data-ex="${it.ex}" aria-label="${esc(e.name)}"><span class="exsimg">${anim(it.ex,'thumb')}${devb(it.ex)}</span><small>${esc(e.name)}</small></button>`;}).join('');
-  return `<section class="tcard2"><div class="tch"><span class="tag${t.optional?' opt':''}">${t.id}</span><div class="tct"><h3>${t.title}${t.optional?' <span class="pill">optional</span>':''}</h3><p>${esc(t.focus)} · ${t.items.length} Übungen · ${t.min} min</p></div>${done.has(t.id)?`<span class="okchip">${I.check} diese Woche</span>`:(last?`<span class="mut sm nowrap">${fmtShort(new Date(last.ts))}</span>`:'')}</div><div class="exstrip">${strip}</div><button class="btn accent full" data-act="start" data-t="${t.id}">${I.play} ${act?'Training fortsetzen':'Training starten'}</button></section>`;}).join('');
+  return `<section class="tcard2 g${t.id}"><div class="tch"><span class="tag${t.optional?' opt':''}">${t.id}</span><div class="tct"><h3>${t.title}${t.optional?' <span class="pill">optional</span>':''}</h3><p>${esc(t.focus)} · ${t.items.length} Übungen · ${t.min} min</p></div>${done.has(t.id)?`<span class="okchip">${I.check} diese Woche</span>`:(last?`<span class="mut sm nowrap">${fmtShort(new Date(last.ts))}</span>`:'')}</div><div class="exstrip">${strip}</div><button class="btn accent full" data-act="start" data-t="${t.id}">${I.play} ${act?'Training fortsetzen':'Training starten'}</button></section>`;}).join('');
  const hist=state.sessions.slice().sort((a,b)=>b.ts-a.ts).slice(0,8);
  const h=hist.length?`<ul class="list">${hist.map(s=>`<li><button class="row" data-act="showSession" data-id="${esc(s.id)}"><span><b>Training ${esc(s.t)}</b><small>${s.sets.length} Sätze · ${Math.round(s.dur/60)} min</small></span><span class="mut">${fmtShort(new Date(s.ts))} ${I.chev}</span></button></li>`).join('')}</ul>`:'<p class="empty">Noch keine Trainings.</p>';
  const lock=PACK||packBusy?'':`<section class="card packc"><h3>${I.lock||''} Deine update-Bilder</h3><p class="sm mut">${state.settings.packKey&&packErr?esc(packErr)+'. ':''}Sie sind verschlüsselt. Schlüssel einmal eingeben, dann erscheinen sie überall.</p><label class="field" for="gym-pack"><span>Bilder-Schlüssel</span><input type="password" id="gym-pack" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Schlüssel einfügen"></label></section>`;
- return lock+cards+`<section class="card"><div class="chead"><h3>Verlauf</h3><span class="mut sm">${state.sessions.length} Trainings</span></div>${h}</section><div class="grid2 gbtns"><button class="btn line" data-act="browse">Alle Übungen</button><button class="btn line" data-act="newEx" data-mode="browse">${I.plus} Eigene Übung</button></div>`;
+ return cards+`<section class="card"><div class="chead"><h3>Verlauf</h3><span class="mut sm">${state.sessions.length} Trainings</span></div>${h}</section><div class="grid2 gbtns"><button class="btn line" data-act="browse">Alle Übungen</button><button class="btn line" data-act="newEx" data-mode="browse">${I.plus} Eigene Übung</button></div>`;
 }
 
 /* ================= Ansicht: Laufen ================= */
@@ -615,7 +664,25 @@ function weekBlock(ws,c,title){
  const tot=items.reduce((a,x)=>a+(x.s.type==='run'&&!x.s.opt?x.s.km:0),0),today=sod(new Date());
  if(!items.length)return `<div class="wkhead"><h3>${title}</h3></div><p class="mut sm">${key(ws)<PLAN_FIRST?'Keine Läufe geplant – dein Marathonplan startet am Sa 2. Jan mit 14 km.':'Keine Läufe geplant.'}</p>`;
  return `<div class="wkhead"><h3>${title}</h3><span class="num">${km(tot)}</span></div><ul class="rlist">${items.map(x=>{const r=x.s,k=key(x.d),can=x.d>=today,hy=r.type==='hyrox',kc=hy?'hyrox':r.kind,done=isDone(r,x.d),tag=can?'button':'div';
-  return `<li><${tag} class="rrow kc-${kc}${r.opt?' opt':''}${done?' done':''}"${can?` data-act="dayMenu" data-k="${k}"`:''}><span class="rday"><b>${WD[dayIdx(x.d)]}</b><small>${fmtDM(x.d)}</small></span><span class="rmid"><span class="rpill">${hy?'Hyrox':(r.opt?'Optional':KSHORT[r.kind])}</span><small>${hy?'harte Einheit':esc(brief(r))}${state.overrides[k]?' · geändert':''}</small></span><span class="rkm num">${hy?'':num(r.km)}${hy?'':'<small>km</small>'}${done?`<i class="rok">${I.check}</i>`:''}</span></${tag}></li>`;}).join('')}</ul>`;
+  return `<li><${tag} class="rrow kc-${kc}${r.opt?' opt':''}${done?' done':''}"${can?` data-act="dayMenu" data-k="${k}"`:''}><span class="rday"><b>${WD[dayIdx(x.d)]}</b><small>${fmtDM(x.d)}</small></span><span class="rmid"><span class="rpill">${hy?'Hyrox':(r.opt?'Optional':KSHORT[r.kind])}</span><small>${hy?'harte Einheit':esc(brief(r))}${state.overrides[k]?' · geändert':''}</small>${!hy&&k===key(today)&&!done?(()=>{const dc=dayCheck(r,today);return dc.changed?`<small class="radj">Heute nach Tagesform: ${esc(KIND[dc.ad.s.kind].t)} · ${km(dc.ad.s.km)}</small>`:'';})():''}</span><span class="rkm num">${hy?'':num(r.km)}${hy?'':'<small>km</small>'}${done?`<i class="rok">${I.check}</i>`:''}</span></${tag}></li>`;}).join('')}</ul>`;
+}
+/* Wo stehe ich? Plan bis heute gegen gelaufen, Wochenumfang, Prognose aus VO2max */
+function standCard(c,today){
+ const tk=key(today),runs=allRuns();
+ const rows=PLAN_ROWS.filter(r=>r[1]!=='RACE');
+ const due=rows.filter(r=>r[0]<=tk),done=due.filter(r=>{const d=parseKey(r[0]),x=effective(d,c,state.overrides);return x.type==='run'&&isDone(x,d);}).length;
+ const planKm=due.reduce((a,r)=>a+planRun(r,c).km,0),ranKm=runs.filter(r=>r.day>=PLAN_FIRST&&r.day<=tk).reduce((a,r)=>a+r.km,0);
+ const longest=runs.filter(r=>r.day>=PLAN_FIRST).reduce((m,r)=>Math.max(m,r.km),0);
+ const weeks=PLAN_WEEKS.map(w=>parseKey(w[0]));
+ const wk=weeks.map(w=>{const k0=key(w),k1=key(addDays(w,7));const plan=weekDates(w).map(d=>PLAN_MAP[key(d)]).filter(Boolean).reduce((a,r)=>a+planRun(r,c).km,0);const ran=runs.filter(r=>r.day>=k0&&r.day<k1).reduce((a,r)=>a+r.km,0);return {w,plan,ran,past:k0<=tk,now:k0<=tk&&tk<k1};});
+ const mx=Math.max(10,...wk.map(x=>Math.max(x.plan,x.ran)));
+ const bars=wk.map((x,i)=>`<div class="wcol${x.now?' now':''}"><div class="wbar"><i class="pl" style="height:${(x.plan/mx*100).toFixed(1)}%"></i>${x.past?`<i class="dn" style="height:${(x.ran/mx*100).toFixed(1)}%"></i>`:''}</div><span>${i===0?'Start':(i===wk.length-1?'Rennen':(i%3===0?'W'+i:''))}</span></div>`).join('');
+ const vo=mLast('vo2');let prog='';
+ if(vo){const t=predictSec(vo.v*0.92,42195);const d=Math.round((t-c.target*60)/60);prog=`<div><span>Prognose aus VO₂max</span><b class="num">${hm(t/60)}</b><em>${d<=0?`${-d} min unter dem Ziel`:`${d} min über dem Ziel`}</em></div>`;}
+ const pct=due.length?Math.round(done/due.length*100):0;
+ return `<section class="card stand"><div class="chead"><h3>Wo du stehst</h3><span class="mut sm">${due.length?`${pct} % der fälligen Läufe`:'Plan startet am 2. Jan'}</span></div>
+<div class="kpis flat k3s"><div><span>Läufe erledigt</span><b class="num">${done}/${PLAN_COUNT}</b><em>${due.length?`${due.length} fällig`:'noch keiner fällig'}</em></div><div><span>Kilometer</span><b class="num">${thou(ranKm)}</b><em>von ${thou(planKm)} geplant</em></div><div><span>Längster Lauf</span><b class="num">${longest?num(Math.round(longest*10)/10):'–'}</b><em>Ziel 32 km am 20.3.</em></div>${prog}</div>
+<div class="chead" style="margin-top:12px"><h4 style="margin:0">Wochenumfang Plan</h4><span class="legend2"><i class="dn"></i>gelaufen <i class="pl"></i>geplant</span></div><div class="wchart plan15" style="grid-template-columns:repeat(${wk.length},1fr)">${bars}</div></section>`;
 }
 function vRun(){
  const c=ctx(),p=c.p,today=sod(new Date()),days=Math.round((sod(c.race)-today)/DAY),thisW=weekStart(today);
@@ -633,9 +700,9 @@ function vRun(){
  const predTxt=`Prognose <span class="num pb">${hm(p.pred/60)}</span> · ${gap<-3?'Ziel ambitioniert':(gap>3?'Ziel vorsichtig':'Ziel passt')}`;
  return `<section class="race"><div class="rtop"><div class="big num">${Math.max(0,days)}</div><div><b>${days>=0?'Tage bis zum':'Vorbei:'} ${esc(c.raceName)}</b><p>${fmtLong(c.race)} ${c.race.getFullYear()} · Ziel ${hm(c.target)}</p></div></div><div class="pred"><span>${predTxt}</span><span class="pdone">Erledigt <span class="num pb">${doneN}/${PLAN_COUNT}</span></span></div></section>
 <div class="paces"><div class="pc kc-mp"><span>MP</span><b class="num">${mmss(p.mp)}</b></div><div class="pc kc-locker"><span>Zone 2</span><b class="num">${mmss(p.ef)}–${mmss(p.es)}</b></div><div class="pc kc-tempo"><span>Tempo</span><b class="num">${mmss(p.thr)}–${mmss(p.thr2)}</b></div><div class="pc kc-intervall"><span>Intervalle</span><b class="num">${mmss(p.int)}–${mmss(p.int2)}</b></div></div>
-${stairs}
-<button class="btn pri full" data-act="logRun">${I.pen} Lauf eintragen</button>
 <section class="card">${weekBlock(thisW,c,planWeek(thisW)?'Diese Woche · '+planWeek(thisW):'Diese Woche')}<div class="klegend"><span class="kc-intervall">Intervall</span><span class="kc-tempo">Tempo</span><span class="kc-mp">MP</span><span class="kc-locker">Zone 2</span><span class="kc-longRun">Long Run</span><span class="kc-test">Test/Rennen</span></div></section>
+${standCard(c,today)}
+${stairs}
 <section class="card">${weekBlock(addDays(thisW,7),c,planWeek(addDays(thisW,7))?'Nächste Woche · '+planWeek(addDays(thisW,7)):'Nächste Woche')}${rest.length?`<details><summary>Alle Wochen bis zum Rennen</summary>${rest.map(w=>`<div style="margin-top:14px">${weekBlock(w,c,wt(w))}</div>`).join('')}</details>`:''}</section>
 <section class="card"><h3>Letzte Läufe</h3>${recent.length?`<ul class="runs">${recent.map(r=>`<li><div class="rlog"><b>${WD[dayIdx(parseKey(r.day))]}</b><div>${esc(KIND[r.kind].t)} · ${fmtDM(parseKey(r.day))}<small>${r.min?`${Math.round(r.min)} min · ${mmss(Math.round(r.min*60/r.km))} /km`:'ohne Zeit'}${r.shin?` · Schienbein ${r.shin}/10`:''}${r.note?' · '+esc(r.note):''}</small></div><span class="k num">${km(r.km)}<button class="del" data-act="delRun" data-id="${esc(r.id)}" aria-label="Lauf löschen">${I.x}</button></span></div></li>`).join('')}</ul>`:'<p class="empty">Noch keine Läufe eingetragen.</p>'}</section>
 <details class="card"><summary>Regeln aus deinem Plan</summary><div class="formula"><p><b>Tempi:</b> Intervalle 4:15–4:30, Tempo 4:40–4:45, MP = Zielzeit ÷ 42,195 km = ${mmss(p.mp)}, Zone 2 und Long Run 5:45–6:15 /km. Zone 2 = Garmin-Pulszone 2, Plaudertempo – der Puls zählt.</p><p><b>Intervalle, Tempo und MP:</b> je 2 km ein- und auslaufen in Z2 (in den Kilometern eingerechnet).</p><p><b>Schienbein schonen:</b> Wadenheben und Fussheber im Gym. Meldest du nach einem Lauf 3/10 oder mehr, werden Intervalle 10 Tage lang zu Z2-Läufen – oder du machst sie auf der Finnenbahn.</p><p><b>Einheit verschoben?</b> Nie zwei harte Tage am Stück. Im Zweifel die Einheit als Z2-Lauf machen.</p><p><b>HM-Test 27.2.:</b> ≤ 1:41 → 3:30 realistisch. Ab 1:43 → Ziel 3:35–3:40, MP 5:05–5:10 /km.</p><p><b>Prognose:</b> aus der 10-km-Bestzeit nach Daniels (VDOT ${num(Math.round(p.vd*10)/10)}).</p></div></details>`;
@@ -644,57 +711,293 @@ ${stairs}
 /* ================= Ansicht: Statistik ================= */
 let statsEx='',progRO=null;
 /* Körperkarte: Muskelformen aus react-body-highlighter (MIT-Lizenz, Copyright (c) 2020 GV79) */
-/* 3D-Körper: gerenderte Figur (MakeHuman, CC0) + Muskelkarte; Färbung im Canvas */
-let B3=null;
-function b3load(){
- if(B3)return B3;
- const ld=src=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=no;im.src=src;});
- const data=im=>{const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d');x.drawImage(im,0,0);return x.getImageData(0,0,c.width,c.height);};
- B3=Promise.all(['front','back'].map(v=>Promise.all([ld(`img/body-${v}.webp`),ld(`img/body-${v}-m.png`)]).then(([b,m])=>{const bd=data(b),md=data(m),L=new Uint8Array(bd.width*bd.height);for(let i=0;i<L.length;i++)L[i]=Math.round(md.data[i*4]/15);return {v,w:bd.width,h:bd.height,base:bd.data,L};}))).then(a=>({front:a[0],back:a[1]})).catch(e=>{B3=null;throw e;});
- return B3;
-}
-const B3C={};
-function b3ramp(r){const S=[[251,146,60],[220,38,38],[127,29,29]],t=Math.min(Math.max(r,0),1)*2,i=Math.min(Math.floor(t),1),f=t-i;return S[i].map((c,k)=>c+(S[i+1][k]-c)*f);}
-function b3paint(A,R){
- const {w,h,base,L}=A,out=new Uint8ClampedArray(base),col=R.map(r=>r>0?b3ramp(r):null);
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x,q=p*4;if(base[q+3]<8)continue;const l=L[p],c=l?col[l-1]:null;
-  let edge=false,act=false;
-  for(const d of [1,-1,w,-w]){const n=p+d;if(n<0||n>=L.length)continue;if(L[n]!==l&&base[n*4+3]>8){edge=true;if(c||(L[n]&&col[L[n]-1]))act=true;}}
-  if(c){const k=Math.min(1.45,Math.pow((base[q]/255)/0.55,1.15));for(let j=0;j<3;j++)out[q+j]=base[q+j]*0.3+c[j]*k*0.7;}
-  if(edge){if(act&&c){for(let j=0;j<3;j++)out[q+j]=c[j]*0.55+255*0.45;}else{for(let j=0;j<3;j++)out[q+j]=out[q+j]*0.45+255*0.55;}}}
- const cv=document.createElement('canvas');cv.width=w;cv.height=h;cv.getContext('2d').putImageData(new ImageData(out,w,h),0,0);return cv;
-}
-function paintBodies(root){
- const list=[...(root||document).querySelectorAll('.b3d canvas:not([data-done])')];if(!list.length)return;
- b3load().then(D=>{for(const cv of list){const key=cv.parentNode.dataset.r,v=cv.dataset.v,A=D[v];if(!A)continue;
-  const ck=v+'|'+key;if(!B3C[ck]){B3C[ck]=b3paint(A,key.split(',').map(n=>+n/100));const ks=Object.keys(B3C);if(ks.length>12)delete B3C[ks[0]];}
-  cv.width=A.w;cv.height=A.h;cv.getContext('2d').drawImage(B3C[ck],0,0);cv.dataset.done='1';}}).catch(()=>{});
-}
+/* 3D-Körper: gerenderte Figur (MakeHuman, CC0) + Muskelflächen als Vektorpfade */
+const BODY3={"front":{"w":473,"h":1144,"p":[["schulterVorne","M346.5,190L345.5,198L343.5,200L344.5,201.5L344.5,204L342,217L341.5,227.5L353,252.5L355,258.5L356,269L357.5,274L359.5,274L361.5,269.5L364,267L367,267L374,271.5L383,280L401.5,275.5L402.5,274.5L404,268.5L410.5,252L412.5,239L411.5,225L408.5,215L405,208L402.5,204.5L395,197.5L389,194L383.5,192L374,190L367.5,189.5L355,190L348,191.5Z"],["schulterVorne","M185,194L163.5,194L155.5,195.5L143.5,200.5L142.5,199.5L135.5,206L132,211L126.5,222.5L122.5,236.5L124,237L123.5,246.5L124.5,257L129,272.5L129.5,278L130.5,279.5L141.5,282.5L148.5,283.5L159.5,274L164,271L168.5,269.5L169,268.5L167,262L167.5,255.5L172.5,241.5L178.5,229L181.5,209.5L183,204.5L185,203L183.5,202Z"],["schulterSeite","M358,274.5L361.5,280.5L361.5,282.5L363.5,281.5L366,283.5L365.5,285L370,285L370.5,282L371,285L372,285L378,282L383.5,280.5L382,280L371.5,270L367,267.5L364,267.5L362,269.5L360,274L359,275Z M351,179L349,181.5L346.5,189.5L348,191L355,189.5L367.5,189L374,189.5L383.5,191.5L389,193.5L395,197L403,204.5L405.5,208L409,215L412,225L413,239L411,252L404.5,268.5L403,274.5L402,275.5L414.5,274L421.5,272L426,269L428,269.5L426,249.5L422.5,233L417,218L408.5,203.5L399,194.5L388,188.5L357,177.5L354.5,177.5Z"],["schulterSeite","M169,269L168,270.5L165,271L159.5,274.5L149.5,283.5L148,284L163.5,287.5L171,288L172,287L172,282.5Z M122.5,237L119.5,254.5L118.5,277.5L120.5,277L123,278.5L131,280L129,278L128.5,272.5L124,257L123,246.5L123.5,237Z M188.5,184L186.5,181.5L183.5,182L154,193L147,196.5L143,200L149.5,197L160,194L184.5,194L185.5,193Z"],["brust","M343.5,200.5L342.5,202L317.5,204.5L281.5,203.5L280,204.5L278.5,203L278.5,204.5L273.5,209L259.5,219L257,219L258,220L258,222.5L255.5,237L254,255.5L254.5,309.5L256,311.5L268.5,318L281.5,323L292,325L299.5,325L306,324L319,318.5L326,313.5L334.5,306L355.5,284.5L358,284L363,285L361.5,284L361,280.5L358.5,277L356,271L354.5,258.5L352.5,252.5L341,227.5L341.5,217L344,204Z"],["brust","M184.5,203.5L183,205.5L179,229L170,249L167.5,258.5L168,265L169.5,268.5L172.5,282.5L172.5,287L171.5,288L173.5,290L180,303L185,310L193.5,318L204,324L212.5,326L221,325.5L230,323L244,316.5L253.5,311L255,311L254,309.5L253.5,294.5L253.5,255.5L255,237L257.5,220L242.5,206.5L242.5,204L241.5,205L232.5,204.5L213,206.5L202,206.5L186.5,205.5Z"],["ruecken","M280.5,174.5L280.5,192L279,200.5L279,203.5L280,204L281.5,203L317.5,204L339.5,202L343,201L343,200L285,171.5L282.5,172Z"],["ruecken","M243.5,174L242.5,173L239.5,173.5L236,176.5L224,184L185.5,203L185,204L186.5,205L202,206L213,206L232.5,204L241.5,204.5L242.5,203.5L243.5,199.5L244.5,188.5L244.5,178Z"],["bauch","M253.5,311.5L255,312.5L255,358.5L257,360L286.5,358.5L308.5,356.5L310,355.5L310.5,353L306,327L306,325L307,324L299.5,325.5L292,325.5L285.5,324.5L273,320.5L255.5,311.5Z"],["bauch","M254.5,312.5L252.5,312L237,320.5L225.5,325L217.5,326.5L212.5,326.5L206.5,325L208,326.5L208,357L232.5,359.5L256.5,360L254.5,358.5Z"],["bauch","M310.5,355L308.5,357L279.5,359.5L254,360.5L255.5,362L256.5,401L278.5,401L306.5,398.5L313.5,397L314,385.5Z"],["bauch","M207,356L207,362L204.5,385L204.5,396.5L205.5,398L228.5,401L257,401.5L255.5,400L255.5,379L254.5,361L246.5,360L218,359L209,358Z"],["bauch","M314,396.5L313.5,397.5L310.5,398.5L297.5,400L269.5,402L254.5,402L256,403.5L256.5,441.5L278,441.5L311.5,438L313,436.5Z"],["bauch","M204.5,397L205,404.5L203.5,437L205,438.5L230,441.5L257,442L255.5,440.5L255,402.5L217.5,400.5L206.5,399Z"],["bauch","M313,437L311.5,438.5L296,440.5L269,442.5L254.5,442.5L256,444L255,459.5L255,482.5L253.5,484L275,483.5L280.5,482.5L290,470.5L293.5,468.5L293,467L312,445L313,442.5Z"],["bauch","M203.5,437.5L204,446L218.5,467L217.5,468.5L221,470.5L230,482.5L235,483.5L254,483.5L255.5,446.5L255,443L219,441L205,439Z"],["bauch","M369,285L355.5,285L334.5,306.5L326,314L319,319L312,322.5L308,323.5L306.5,325L311,353L313,376.5L314.5,385.5L313.5,442.5L310.5,447.5L293.5,467L294,468.5L357.5,469L359,467.5L356,453.5L351,436.5L346,404.5L345.5,395.5L347,386.5L354.5,367.5L367.5,321L370,305.5L370,285.5Z"],["bauch","M171,288.5L172.5,290L173.5,298.5L173.5,316L174.5,323L187.5,372L190,387L190,397.5L188.5,413L182,442.5L179.5,468L180.5,469L217,468.5L218,467L203,444.5L204.5,404.5L204,385L207,355.5L207.5,326.5L206,325L198,321.5L193.5,318.5L184.5,310L178,300.5L173,290Z"],["bizeps","M426,269.5L423.5,271.5L418.5,273.5L411.5,275L404,275.5L387,279.5L373,284.5L371.5,286L371.5,290.5L376,318L387,340L394,361.5L397.5,369.5L400,379.5L400,389.5L400,388.5L403,386L421,380L442,374.5L446.5,374L448,375L439.5,356.5L435.5,343L433.5,329L432,309.5L430,309L426,288L425,278L425,271Z"],["bizeps","M119,277.5L118,281L118,287L115.5,303.5L105,346L100,359.5L89,378L90.5,377.5L107.5,383L134,389.5L137,391.5L140.5,379.5L146.5,367.5L153,350L156.5,344L155.5,344L156,340.5L164.5,323L166.5,316L170,291.5L172,291L172,290L170.5,288.5L158.5,287L137,281.5L125,279.5Z"],["trizeps","M426.5,269.5L425.5,271L426.5,288L430.5,309L432,309L428,270Z"],["trizeps","M172,291.5L170.5,291.5L170.5,295L166,320L156.5,340.5L156,344L168,327L173,317L173,298.5Z"],["unterarme","M402,387L400.5,388.5L401,397.5L405.5,419.5L408,428L414.5,442L429,463.5L435,476.5L438.5,487.5L440,488L442.5,485L445,483.5L452.5,482.5L458.5,485L463,490.5L464,493.5L465,493.5L465.5,491.5L464.5,485L461.5,473L459,458L458.5,415L457.5,406L453.5,389.5L448,375.5L446.5,374.5L439.5,375.5L421,380.5Z"],["unterarme","M135.5,390.5L107.5,383.5L90.5,378L88,379.5L81.5,390L73.5,405.5L54.5,448L34.5,481L34.5,483L40,483L45,486L47.5,492.5L50,496L50.5,498.5L52.5,497.5L56,492.5L66,482L105.5,444L114,434L123.5,419.5L134,399.5L136.5,393L136.5,391.5Z"],["beine","M359.5,519.5L356.5,521L332.5,521L320,523.5L309,528L310.5,529L307,551.5L302.5,587L299.5,620.5L299,660.5L300,673L305,707L312,740L310.5,741L318,767L331,803L331,802L332,801.5L340,817.5L343,819.5L338,812L333.5,802.5L331,794.5L330.5,786.5L331.5,781L334,774.5L340.5,767L347.5,763.5L355.5,763L354.5,761.5L354.5,727L359.5,635L360.5,604L360,563L358,535L358,521Z"],["beine","M172,520.5L170,522L168.5,535.5L165,548L166.5,549.5L162.5,570L159.5,595L158,625.5L159,665.5L161.5,699.5L167,749L167.5,758L166.5,759.5L171,759.5L174.5,760.5L180,763.5L186,769L192.5,779.5L195.5,789L195.5,803L193,808.5L189,813L189.5,814L187,816L191,815.5L193,814L202.5,793L206.5,781L213,751L219,702.5L220,685L220,655.5L216,609L205,529.5L206.5,527.5L194.5,523L185.5,521Z"],["beine","M361.5,518L358.5,521L358.5,535L361,578.5L361,604L359.5,645L355.5,712.5L355,761.5L356,763L363.5,765L371,769.5L377.5,776L379.5,779L382,787L382,796.5L379.5,805.5L382,806L387.5,803L390.5,793.5L390.5,787.5L386,772L382.5,754.5L379.5,723.5L379.5,696L383.5,655.5L384.5,637L383.5,599.5L381.5,584L379,573.5L374,557.5L367,539L364.5,529L363,518Z"],["beine","M166,549L165,549L164,551L155,583L152.5,598L150.5,620L150,646.5L155,734.5L155,755.5L153.5,767L149,789.5L149,798L151,800.5L152.5,800L152.5,781L155.5,767.5L160.5,761.5L166,759.5L167,758L165.5,737.5L160,688L157.5,641.5L157.5,625.5L159,595L162,570Z"],["beine","M298.5,638L292.5,652.5L291,659.5L291,665L289,666.5L305,720L310.5,740L311.5,740L304.5,707L301,685.5L298.5,660.5Z"],["beine","M219,637L220.5,655.5L220.5,685L219,708L214.5,745L209,773L206,784.5L203,793L193.5,814L191.5,815.5L197.5,815.5L199.5,813.5L211.5,785.5L213.5,782.5L214.5,783.5L225.5,740L242.5,685L241,684.5L240.5,675.5L237.5,665.5L231.5,654Z"],["beine","M308.5,528L305.5,529.5L300.5,534.5L294.5,542.5L275.5,563L273.5,567.5L275.5,578L277.5,599.5L282.5,634.5L285.5,651.5L289,665.5L290.5,665L291,656.5L293.5,648L298.5,637.5L299.5,613L302,587L306,555L310,529Z"],["beine","M214,783L212,785.5L201,811.5L198,815.5L198.5,816L201,816L203.5,814L206,813.5L205,812L207,809L209.5,802.5Z M206.5,528L205.5,529.5L214.5,592.5L219,636.5L228,648L233.5,656.5L238,665.5L240,671.5L241.5,678.5L241.5,684.5L243,684.5L249,661L253,639L258.5,598L260.5,579L260.5,572.5L259,570.5L240.5,558L225.5,544.5L213,531L208,528Z"],["schienbein","M349,821L350.5,822L352,826L357.5,850L366,912L375,967.5L380.5,1020.5L381,1037.5L379.5,1038.5L382.5,1040L386,1040.5L398.5,1040.5L405,1039.5L407.5,1038.5L410,1035.5L408,1035L408,1030.5L409.5,1030L409.5,1016.5L408,1016L409.5,894L407.5,869.5L403.5,849L394.5,821.5L394.5,820L395.5,819L376.5,821.5Z"],["schienbein","M144,814L142.5,816L134.5,843L132,856.5L130.5,870.5L130,900L133.5,985L133.5,1018.5L132.5,1028L135,1030L140,1031L153.5,1031L155.5,1030.5L154,1029L175.5,826L176.5,818.5L178,817L158,817Z"],["waden","M337.5,819.5L337,822.5L340,833.5L342,845.5L345,881L349,909.5L353,926L364.5,960L372,987.5L377.5,1016L378.5,1025.5L378.5,1037.5L380,1038L380,1020.5L377,987L356,844.5L353.5,833L350,822L342.5,819.5Z M397.5,818.5L395,820L395,821.5L400.5,837L405,853L407.5,866L409.5,884L410,924.5L409,949L408.5,1016L410,1016L410.5,977L415,900L414.5,875.5L411.5,852L408.5,840L401,819.5L400,818.5Z"],["waden","M206.5,814L204.5,814L201,816.5L188.5,816L178.5,817L177,818.5L154.5,1029L156,1030.5L160,1029.5L165,1026L171.5,988L175,973L185.5,940.5L196.5,914L203,892L206.5,867.5Z"]]},"back":{"w":431,"h":1144,"p":[["schulterHinten","M163,180.5L162,182L146.5,186L130.5,192L119,198.5L110.5,206.5L106.5,212.5L102,221.5L98.5,232L96.5,244.5L96.5,258.5L97,264L98,265.5L115,268.5L141.5,269L150,272L153,275L153.5,276.5L155,276.5L157,271.5L161,252.5L166.5,236L170,219L170.5,208L169.5,199L170.5,197.5L168.5,195.5L166.5,187Z"],["schulterHinten","M335.5,184L338,199.5L336.5,201.5L337.5,202L338.5,204.5L340,218L348.5,255L348.5,266L346,276L346,279L347.5,279.5L353,275.5L363.5,272.5L389.5,272.5L398,271L399,270L400.5,271L399,254L395.5,238L390.5,225L383,211.5L375,203L365.5,196.5L342,185.5L342,187L337,186Z"],["schulterSeite","M162.5,179.5L160,178.5L125.5,191.5L114.5,198.5L108,205.5L101.5,217L96.5,231L93,249.5L91.5,269L92,267.5L94,266L98.5,266L96.5,264L96,258.5L96,244.5L97,237L101.5,221.5L106,212.5L110,206.5L117,199.5L123.5,195L140.5,187.5L162,181.5Z"],["bauch","M152.5,287.5L152,294L149.5,305L150,320L152.5,332.5L165,377L167,391.5L166.5,405L165,416.5L159,443.5L156,468L157,469L162.5,469L165.5,466.5L164,464.5L165,454.5L168.5,440L170.5,424L173.5,411L177.5,398.5L178.5,390L177,382L174,375L170,362L166.5,341.5L165,337L160,328.5L155.5,316L153.5,307L154,287.5Z"],["ruecken","M203,166L199,168.5L198.5,172L181.5,193L177,197.5L171,198L170,199L171,213L169.5,225.5L158,267L157,273L158.5,273.5L158.5,275.5L157.5,278.5L153.5,283L152.5,287L154,287L154.5,288.5L156,287L172.5,285.5L197.5,285.5L219.5,311L243.5,344.5L246,347L255.5,347.5L257,346L257.5,264.5L254.5,207L252,181.5L251,177.5L251,166.5L252.5,165L211.5,165Z"],["ruecken","M253,165L251.5,166.5L251.5,177.5L252.5,181.5L255,207L258,264.5L257.5,346L256,347.5L268.5,347.5L290.5,323L318.5,287.5L325,287L338.5,288L343,289.5L345,289L346.5,286L345,285L345,283.5L346,283L345,279.5L348,266L348,255L344.5,238L341,225.5L338.5,212L338,204.5L337,202L331.5,201L314,184.5L296.5,170.5L288.5,167L279,166Z"],["rueckenUnten","M254,398.5L253,398.5L192,456.5L192,464L190.5,465.5L192.5,467.5L193,481.5L192,483.5L193.5,484.5L194,486.5L251,487L253,488.5L254,487L256,487L254.5,485.5L254.5,460.5L253.5,442.5L253.5,409L254.5,402.5Z"],["rueckenUnten","M254,397.5L253.5,398L255,399L254,409L254,442.5L255.5,486.5L257.5,488.5L259.5,487L316.5,486.5L317,484.5L318.5,483.5L316.5,480.5L316,468L317.5,466.5L315.5,464.5L315.5,460L314.5,456.5L288,430.5L280,421.5L256.5,398Z"],["lat","M196.5,285.5L165.5,286.5L156,287.5L154.5,289L154,307L155,312L159,325L165.5,337L167,341.5L170.5,362L174.5,375L177.5,382L179,390L178,398.5L174,411L171,424L169,440L165.5,454.5L164.5,464.5L166,466L191,465L191.5,456.5L254,397L256,397.5L255,396L256.5,349.5L258,348L246,347.5L243,344.5L219,311L199,287.5Z"],["lat","M319.5,287.5L316.5,290L298.5,314L270,347L268.5,348L257.5,348.5L255.5,396L257,398.5L315,456.5L316.5,465.5L331.5,466L332.5,465L332,460L327.5,446L324.5,433L320.5,404.5L320.5,392.5L323.5,381.5L329.5,366.5L334.5,345.5L342.5,321L344.5,309.5L345,289.5L343,290L338.5,288.5Z"],["gesaess","M191.5,483.5L186.5,488L180,496.5L174.5,507L172.5,512.5L170.5,521.5L170,531L168.5,532L171,537.5L171.5,542L174,550L179,560.5L184.5,568.5L191.5,576L199,581.5L205,584.5L212,586.5L221.5,586.5L228,584.5L234.5,580L236,580.5L237,573.5L241.5,568.5L245.5,568.5L247.5,567.5L249.5,568L249,567L251,563L253,549.5L255,526.5L255.5,490.5L254.5,490.5L251,487.5L195,487.5Z"],["gesaess","M319,484L318,484L317,486.5L315.5,487.5L259.5,487.5L256,490.5L255,534L252,561L249.5,567L250.5,568.5L252,568.5L253,569.5L252.5,572L254.5,575.5L266.5,581.5L273.5,584L283,586L295,586L306.5,583L312.5,580L318,576L324,569.5L327,565L331.5,555L334,544L334.5,534.5L336,527.5L334.5,527L334.5,521.5L333,511L330,501L325.5,492Z"],["bizeps","M83,327.5L79.5,344L76,354.5L69,369L64,377L65.5,376L70,376.5L72,374.5L72.5,371L79.5,350Z"],["bizeps","M360,343L371,376.5L371.5,393L372.5,391.5L376,391L377.5,389L372.5,375L367,363Z"],["trizeps","M158,273.5L156.5,273.5L155.5,276.5L153.5,277L150,272.5L141.5,269.5L115,269L100.5,266.5L94,266.5L92.5,267.5L91.5,269.5L91.5,277L89.5,295.5L84.5,320L81,345.5L78,357L73,371L72.5,374.5L70.5,376.5L101,384L107,386L111.5,389L115,377.5L121,365L128,346L134.5,334.5L142.5,323L146,316L149.5,304.5L152.5,284L157,278.5Z"],["trizeps","M399.5,271L389.5,273L363.5,273L353,276L349.5,278L346.5,281.5L347.5,285L345.5,289.5L345.5,293L350.5,321L362.5,347.5L367.5,363L375,380L378,389L377,390.5L390.5,387.5L416.5,379.5L410.5,362L407,348.5L405.5,334.5L404.5,305L401.5,282L401,272.5Z"],["unterarme","M110,388L101,384.5L74,377.5L65.5,376.5L63.5,378L56.5,391L52,401.5L46.5,417L36,452L17.5,494L16.5,498.5L16.5,503.5L17.5,506.5L20,509.5L23,511L29,511L32.5,510L36,507L39,498L45,488.5L61.5,469L83.5,445.5L90.5,436.5L99,422L107,405L111.5,392.5L111.5,389.5Z"],["unterarme","M417,380L390.5,388L372.5,392L371.5,393.5L372.5,407L375.5,428L380,442L388.5,457L393.5,468.5L397,485.5L396,493.5L401,504L406.5,509L411.5,510.5L416,510.5L419.5,508L420.5,506L421.5,499L421.5,485L420,474.5L420,456.5L424,428.5L424.5,412.5L423.5,403L421,390.5L418.5,382Z"],["beine","M151,516L148.5,516.5L147.5,518L145,536.5L131.5,582.5L129,598L127,627L127.5,655.5L129.5,678L131.5,723L131.5,749.5L129,768L125.5,783.5L126.5,785L131,784.5L137.5,788L137,786.5L142.5,767L145.5,748.5L149.5,679L154,629.5L157,605.5L159,578.5L166.5,533L168,532L161,518.5Z"],["beine","M337,524.5L335.5,534L336.5,534L337.5,536L343.5,572L345,604L348,639L350,685.5L350,745L352.5,761L359,781.5L359,783L358,784L362,780.5L363,777.5L359,764L355.5,745.5L353.5,725L352.5,703L353.5,681.5L357.5,641.5L357,597L355.5,584.5L352,569L341,537L338.5,524.5Z"],["beine","M270.5,683L294.5,765.5L287,734L282,718.5L275.5,694Z"],["beine","M235.5,580.5L234.5,580.5L228,585L220.5,587L221.5,588L221.5,589.5L219.5,595.5L218,605.5L215.5,650.5L211.5,684L207.5,704L195,750.5L188,793L192.5,777.5L201.5,740L216,695L224.5,663L230,632L235.5,589Z"],["beine","M251.5,571.5L250.5,573L252.5,585L254.5,606L260,642L264.5,662.5L270,681.5L276,694L282.5,718.5L287.5,734L297,773L305,793.5L307,800.5L309,801L310,798.5L308.5,797.5L307.5,793L302.5,750L294,709L290,683.5L287,648.5L285.5,603.5L284,592L283,589.5L283,587.5L284,586.5L273.5,584.5L266.5,582L254.5,576Z"],["beine","M168.5,532.5L167,533L159.5,578.5L157.5,605.5L154.5,629.5L150,679L147.5,729L145.5,753L141.5,773.5L137.5,786.5L138.5,788L144,790L147.5,790L155,786.5L162,788.5L165,788.5L170,785L168.5,784L169,757L177.5,699L186,605.5L191,578.5L192.5,577.5L186,571L178.5,560.5L173.5,550L171,542L170.5,537.5Z"],["beine","M335,534.5L334,547L330.5,559L324.5,569.5L317.5,576.5L319,578L320.5,604.5L327.5,690L331.5,753.5L334,780.5L332.5,782L338.5,785L344.5,783L348,783L351,785L355.5,785.5L358.5,783L358.5,781.5L352,761L349.5,745L349,670.5L347,631.5L344.5,604L343.5,576.5L336.5,534.5Z"],["beine","M193,577.5L191.5,578.5L186.5,605.5L178.5,694.5L174.5,725.5L170.5,748.5L169,764L169,784L170.5,785L175,784L181,786L183,788.5L185,797L186.5,797L187.5,793.5L194.5,750.5L203.5,718L210.5,687L214.5,656.5L217.5,605.5L219,595.5L221,589.5L221,588L220,587L212,587L205,585L199,582Z"],["beine","M317.5,577L312.5,580.5L300.5,585.5L295,586.5L284.5,586.5L283.5,587.5L286,603.5L288,657L291,687.5L294.5,709L302.5,747L308.5,796L310,798L312.5,795L316,788L316.5,785.5L318.5,783.5L326,781L332.5,781.5L333.5,780.5L320.5,611.5L318.5,578Z"],["waden","M181.5,817.5L164,820L139.5,820L118.5,817.5L117,819.5L109,846L107,855.5L104,884.5L104,905.5L108,992.5L108,1034L109,1035.5L112,1037L124,1038.5L133.5,1038.5L137.5,1037.5L139.5,1034.5L145,1000.5L150,979L158.5,952.5L172,920L175.5,909L178.5,896L181,875.5L181,830.5L182.5,818.5Z"],["waden","M312.5,813.5L311.5,815.5L314.5,826L317,839.5L320.5,878L324,904L328,921L338,949.5L347,982L351.5,1007L352,1024L354.5,1026.5L362,1029L371,1029.5L379.5,1028L383.5,1025.5L384.5,958.5L388.5,896L388.5,876L387.5,861L385,845L381,830L374.5,813.5L373,812.5L369,814L358,815.5L331,815.5Z"]]}};
+function paintBodies(){}
+function b3ramp(r){const S=[[251,146,60],[220,38,38],[127,29,29]],t=Math.min(Math.max(r,0),1)*2,i=Math.min(Math.floor(t),1),f=t-i;return S[i].map((c,k)=>Math.round(c+(S[i+1][k]-c)*f));}
+/* Muskelgrafik: js-rich-body-highlighter (MIT, github.com/crmapache/js-rich-body-highlighter),
+   lokal gebündelt in rbh.js, Körperbilder in img/rbh/. Eigene Muskeln → Masken der Bibliothek;
+   Intensität = 22 + 48·r (r = Sätze ÷ Ziel, max. 1), also 22–70 % Deckkraft, untrainiert = grau. */
+const RBH_MAP={front:{pectoralis:[['brustOben',1],['brustUnten',1]],deltoids:[['schulterVorne',1],['schulterSeite',.7]],biceps:[['bizeps',1]],forearms:[['unterarme',1]],rectus_abdominis:[['bauch',1]],obliques:[['bauch',.8]],trapezius:[['ruecken',.8]],quadriceps:[['beine',1]],calves:[['waden',1],['schienbein',1]]},
+ back:{upper_back:[['ruecken',1]],lats:[['lat',1]],lower_back:[['rueckenUnten',1]],deltoids_back:[['schulterHinten',1],['schulterSeite',.7]],triceps:[['trizeps',1]],forearms_back:[['unterarme',1]],glutes:[['gesaess',1]],hamstrings:[['beine',1]],calves_back:[['waden',1]]}};
+const RBH_NAME={pectoralis:'Brust',deltoids:'Schulter vorne',biceps:'Bizeps',forearms:'Unterarme',rectus_abdominis:'Bauch',obliques:'Seitlicher Bauch',trapezius:'Nacken / Trapez',quadriceps:'Oberschenkel vorne',calves:'Waden / Schienbein',upper_back:'Oberer Rücken',lats:'Lat',lower_back:'Unterer Rücken',deltoids_back:'Schulter hinten',triceps:'Trizeps',forearms_back:'Unterarme',glutes:'Gesäss',hamstrings:'Oberschenkel hinten',calves_back:'Waden'};
+let bodySeq=0;const BODYDATA={};
 function bodyMap(v,ratio){
- const r=MID.map(id=>Math.round(Math.min(Math.max(ratio(id)||0,0),1)*100)).join(',');
- return `<div class="b3d" data-r="${r}" role="img" aria-label="Körper vorne und hinten, trainierte Muskeln farbig"><canvas data-v="front"></canvas><canvas data-v="back"></canvas><span>vorne</span><span>hinten</span><div class="b3g"><span>wenig</span><i></i><span>viel</span></div></div>`;
+ const rr=id=>Math.min(Math.max(ratio(id)||0,0),1),id='bm'+(++bodySeq);
+ const hl={};['front','back'].forEach(view=>{hl[view]=Object.entries(RBH_MAP[view]).map(([mid,src])=>{const r=Math.max(...src.map(([m,f])=>rr(m)*f)),sets=Math.max(...src.map(([m])=>v[m]||0));return {id:mid,r,sets};});});
+ BODYDATA[id]=hl;const ks=Object.keys(BODYDATA);if(ks.length>12)delete BODYDATA[ks[0]];
+ return `<div class="b3d rb" role="img" aria-label="Körper vorne und hinten, trainierte Muskeln rot eingefärbt" data-body="${id}"><div class="rbv" data-view="front"></div><div class="rbv" data-view="back"></div><span>vorne</span><span>hinten</span><div class="b3g"><span>wenig</span><i></i><span>viel</span></div></div>`;
 }
+const bodyTheme=()=>{const t=document.documentElement.dataset.theme;return t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';};
+function mountBodies(root){
+ if(!window.RBH)return;
+ (root||document).querySelectorAll('.b3d.rb:not(.on)').forEach(el=>{const hl=BODYDATA[el.dataset.body];if(!hl)return;el.classList.add('on');
+  el.querySelectorAll('.rbv').forEach(box=>{const view=box.dataset.view,list=hl[view];
+   try{new RBH.MuscleMap(box,{gender:'male',view,theme:bodyTheme(),width:'100%',color:'#e0201b',hoverHighlight:false,
+    highlights:list.filter(x=>x.r>0).map(x=>({id:x.id,intensity:Math.round(22+48*x.r)})),
+    onMuscleClick:m=>{const x=list.find(y=>y.id===m.id);toast(`${RBH_NAME[m.id]||m.name}: ${x&&x.sets?num(Math.round(x.sets*10)/10)+' Sätze in 7 Tagen':'nicht trainiert'}`);}});}catch(e){}});});
+}
+new MutationObserver(()=>mountBodies()).observe(document.documentElement,{childList:true,subtree:true});
 function progressPoints(id){
  const e=EX[id];if(!e)return [];
  return state.sessions.filter(s=>s.sets.some(x=>x.ex===id)).sort((a,b)=>a.ts-b.ts).map(s=>{const xs=s.sets.filter(x=>x.ex===id);return {ts:s.ts,v:e.assisted?Math.min(...xs.map(x=>x.w)):Math.max(...xs.map(x=>e1rm(x.w,x.r)))};});
 }
-function vStats(){
- const ws=weekStart(new Date()),v=volume(Date.now()-7*DAY);
- const tg=planTargets();
- const rows=MUSCLES.filter(m=>tg[m.id]>0||v[m.id]>0).map(m=>{const T=tg[m.id],mx=Math.max(T*1.5,v[m.id],1);return `<div class="mr"><span>${esc(m.name)}</span><div class="tr"><i style="width:${(v[m.id]/mx*100).toFixed(1)}%"></i>${T?`<b style="left:${(T/mx*100).toFixed(1)}%"></b>`:''}</div><em class="num">${num(v[m.id])}${T?' / '+num(T):''}</em></div>`;}).join('');
- const wk=[];for(let i=7;i>=0;i--){const s=addDays(ws,-7*i),e=addDays(s,7);wk.push({s,k:state.runs.filter(r=>{const d=parseKey(r.day);return d>=s&&d<e;}).reduce((a,r)=>a+r.km,0)});}
- const mk=Math.max(10,...wk.map(x=>x.k));
- const kms=wk.map(x=>{const h=(x.k/mk*100).toFixed(1);return `<div class="col"><div class="bar" style="height:${h}%"></div>${x.k?`<span class="v num" style="bottom:calc(${h}% + 2px)">${num(Math.round(x.k))}</span>`:''}</div>`;}).join('');
- const logged=Object.keys(EX).filter(id=>state.sessions.some(s=>s.sets.some(x=>x.ex===id)));
- if(!logged.includes(statsEx))statsEx=logged[0]||'';
- const pts=progressPoints(statsEx),thisWeek=state.sessions.filter(s=>s.ts>=ws.getTime()).length;
- const tr=(label,field,unit,fmt)=>{const s=series(field,28),vals=s.filter(x=>x>0),last=vals.length?vals[vals.length-1]:0,avg=vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:0;return `<div class="tile"><span>${label}</span><b class="num">${last?fmt(last):'–'}${last&&unit?`<small>${unit}</small>`:''}</b><em>${vals.length?`Ø 28 T. ${fmt(avg)}`:'noch keine Werte'}</em>${spark(s)}</div>`;};
- const n1=x=>num(Math.round(x)),n2=x=>hrs(x);
- return `<section class="card"><h3>Muskeln der letzten 7 Tage</h3><p class="mut sm">Sätze pro Muskel: Hauptmuskel zählt 1, Hilfsmuskel 0,5. Strich = Plan aus A + B.</p><div class="body">${bodyMap(v,id=>tg[id]>0?v[id]/tg[id]:v[id]/4)}<div class="mrows">${rows}</div></div></section>
-<section class="card"><h3>Erholung, letzte 28 Tage</h3><div class="trend">${tr('HRV','hrv','ms',n1)}${tr('Ruhepuls','rhr','bpm',n1)}${tr('Schlaf','sleep','h',n2)}${tr('Body Battery','bb','',n1)}${tr('VO₂max','vo2','',x=>num(Math.round(x*10)/10))}<div class="tile"><span>Gym diese Woche</span><b class="num">${thisWeek}</b><em>${state.sessions.length} insgesamt</em></div></div></section>
-<section class="card"><h3>Laufumfang, letzte 8 Wochen</h3><div class="kms">${kms}</div><div class="kaxis">${wk.map((x,i)=>`<span>${i===7?'jetzt':(i%2===1?fmtDM(x.s):'')}</span>`).join('')}</div></section>
-<section class="card"><h3>Kraftentwicklung</h3>${logged.length?`<label class="field" for="st-ex"><span>Übung</span><select id="st-ex">${logged.map(id=>`<option value="${id}" ${id===statsEx?'selected':''}>${esc(EX[id].name)}</option>`).join('')}</select></label><div class="fig"><svg id="prog" aria-label="Verlauf"></svg></div><p class="mut sm">${EX[statsEx]&&EX[statsEx].assisted?'Gegengewicht in kg – weniger ist besser.':'Geschätztes 1RM nach Epley: 1RM = Gewicht × (1 + Wdh. ÷ 30), bester Satz pro Training.'}${pts.length?` Aktuell: <b>${kg(Math.round(pts[pts.length-1].v*10)/10)}</b>.`:''}</p>`:'<p class="empty">Nach dem ersten Training erscheint hier dein Verlauf.</p>'}</section>`;
+/* ================= Garmin-Verlauf im Speicher ================= */
+let GD=null;
+const gday=k=>(GD&&GD.days&&GD.days[k])||null;
+const GKEYS=()=>GD&&GD.days?Object.keys(GD.days).sort():[];
+const fmtH=s=>{const m=Math.round(s/60);return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;};
+const fmtT=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`;};
+const thou=n=>Math.round(n).toLocaleString('de-CH');
+/* Werte pro Tag: zuerst Garmin-Verlauf, sonst Check-in */
+const METRICS={
+ ready:{t:'Bereitschaft',u:'',c:'#16a34a',get:k=>{const e=state.readiness[k];const r=e?readiness(e,k):null;return r?Math.round(r.R):null;},f:v=>Math.round(v),d:'0,45·Body Battery + 0,30·Schlaf + 0,25·HRV − Ruhepuls-Abzug'},
+ bb:{t:'Body Battery',u:'',c:'#2563eb',get:k=>{const g=gday(k);if(g&&g.bb!=null)return g.bb;const e=state.readiness[k];return e&&e.bb>0?e.bb:null;},f:v=>Math.round(v),band:k=>{const g=gday(k);return g&&g.bbLow!=null&&g.bbHigh!=null?[g.bbLow,g.bbHigh]:null;},d:'Wert beim Aufwachen. Band: Tiefst- und Höchstwert des Tages.'},
+ sleep:{t:'Schlaf',u:'h',c:'#7c3aed',get:k=>{const g=gday(k);if(g&&g.sleepS)return g.sleepS/3600;const e=state.readiness[k];return e&&e.sleep>0?e.sleep:null;},f:v=>hrs(v),d:'Schlafdauer der Nacht vor diesem Tag.'},
+ sleepScore:{t:'Schlaf-Score',u:'',c:'#7c3aed',get:k=>{const g=gday(k);return g&&g.sleepScore!=null?g.sleepScore:null;},f:v=>Math.round(v)},
+ hrv:{t:'HRV',u:'ms',c:'#0d9488',get:k=>{const g=gday(k);if(g&&g.hrv)return g.hrv;const e=state.readiness[k];return e&&e.hrv>0?e.hrv:null;},f:v=>Math.round(v),band:k=>{const g=gday(k);return g&&g.hrvBalLow&&g.hrvBalUp?[g.hrvBalLow,g.hrvBalUp]:null;},d:'Durchschnitt der letzten Nacht. Band: dein ausgeglichener Bereich laut Garmin.'},
+ rhr:{t:'Ruhepuls',u:'bpm',c:'#dc2626',get:k=>{const g=gday(k);if(g&&g.rhr)return g.rhr;const e=state.readiness[k];return e&&e.rhr>0?e.rhr:null;},f:v=>Math.round(v),low:true},
+ vo2:{t:'VO₂max',u:'',c:'#ea580c',get:k=>{const g=gday(k);if(g&&g.vo2)return g.vo2;const e=state.readiness[k];return e&&e.vo2>0?e.vo2:null;},f:v=>num(Math.round(v*10)/10),sparse:true},
+ stress:{t:'Stress',u:'',c:'#ca8a04',get:k=>{const g=gday(k);return g&&g.stress!=null?g.stress:null;},f:v=>Math.round(v),low:true,d:'Durchschnittlicher Stress des Tages (0–100).'},
+ steps:{t:'Schritte',u:'',c:'#0ea5e9',bar:true,sum:true,get:k=>{const g=gday(k);return g&&g.steps!=null?g.steps:null;},f:v=>thou(v)},
+ imin:{t:'Intensitätsminuten',u:'min',c:'#f97316',bar:true,sum:true,get:k=>{const g=gday(k);return g&&(g.modMin!=null||g.vigMin!=null)?(g.modMin||0)+2*(g.vigMin||0):null;},f:v=>Math.round(v),d:'Mässig + 2 × intensiv, wie bei Garmin. Empfehlung: 150 pro Woche.'},
+ akcal:{t:'Aktive Kalorien',u:'kcal',c:'#e11d48',bar:true,sum:true,get:k=>{const g=gday(k);return g&&g.akcal!=null?g.akcal:null;},f:v=>thou(v)},
+ weight:{t:'Gewicht',u:'kg',c:'#475569',get:k=>{const g=gday(k);return g&&g.weight?g.weight:null;},f:v=>num(Math.round(v*10)/10),sparse:true},
+ kcal:{t:'Kalorienverbrauch',u:'kcal',c:'#e11d48',bar:true,sum:true,get:k=>{const g=gday(k);return g&&g.kcal!=null?g.kcal:null;},f:v=>thou(v),d:'Gesamtverbrauch des Tages (Grundumsatz + Aktivität).'},
+ trReady:{t:'Trainingsbereitschaft',u:'',c:'#16a34a',get:k=>{const g=gday(k);if(g&&g.trReady!=null)return g.trReady;return METRICS.ready.get(k);},f:v=>Math.round(v),d:'Von Garmin, falls verfügbar. Sonst von der App berechnet: 0,45·Body Battery + 0,30·Schlaf + 0,25·HRV − Ruhepuls-Abzug.'},
+ load:{t:'Trainingsbelastung',u:'',c:'#7c3aed',bar:true,sum:true,get:k=>{const v=loadOn(k);return v||null;},f:v=>Math.round(v),d:'Summe der Garmin-Trainingsbelastung pro Tag. Daraus berechnet die App den Trainingszustand: akute Belastung (7 Tage) im Verhältnis zur chronischen (28 Tage).'},
+ resp:{t:'Atemfrequenz',u:'/min',c:'#64748b',get:k=>{const g=gday(k);return g&&g.resp?g.resp:null;},f:v=>num(Math.round(v*10)/10)},
+ floors:{t:'Stockwerke',u:'',c:'#a16207',bar:true,sum:true,get:k=>{const g=gday(k);return g&&g.floors!=null?g.floors:null;},f:v=>Math.round(v)}
+};
+/* weitere Garmin-Felder: [id, Titel, Feld, Einheit, Farbe, Optionen] – Karte erscheint nur, wenn Werte da sind */
+const G1=v=>num(Math.round(v*10)/10),G0=v=>Math.round(v),GT=v=>thou(v),GH=s=>fmtH(s),GMS=s=>fmtT(s);
+[['deep','Tiefschlaf','deepS','h','#4338ca',{f:GH,sec:1}],['rem','REM-Schlaf','remS','h','#7c3aed',{f:GH,sec:1}],['light','Leichtschlaf','lightS','h','#a78bfa',{f:GH,sec:1}],['awake','Wach in der Nacht','awakeS','h','#94a3b8',{f:GH,sec:1,low:1}],
+ ['sleepStress','Stress im Schlaf','sleepStress','','#ca8a04',{f:G0,low:1}],['restless','Unruhige Momente','restless','','#94a3b8',{f:G0,low:1}],['nap','Nickerchen','napS','h','#a78bfa',{f:GH,sec:1,bar:1}],
+ ['spo2','Sauerstoff (SpO₂)','spo2','%','#0284c7',{f:G0,d:'Durchschnitt, meist im Schlaf gemessen. Pulsoximeter auf der Uhr muss aktiv sein.'}],['spo2Low','SpO₂ Tiefstwert','spo2Low','%','#0369a1',{f:G0}],
+ ['respLow','Atmung tiefst','respLow','/min','#64748b',{f:G1}],['respHigh','Atmung höchst','respHigh','/min','#475569',{f:G1}],['skinTemp','Hauttemperatur','skinTemp','°C','#f43f5e',{f:v=>(v>0?'+':'')+num(Math.round(v*10)/10),d:'Abweichung vom persönlichen Normalwert in der Nacht.'}],
+ ['hrMin','Puls tiefst','hrMin','bpm','#dc2626',{f:G0}],['hrMax','Puls höchst','hrMax','bpm','#b91c1c',{f:G0}],['rhr7','Ruhepuls Ø 7 Tage','rhr7','bpm','#dc2626',{f:G0,low:1}],
+ ['stressMax','Stress höchst','stressMax','','#ca8a04',{f:G0,low:1}],['stHigh','Hoher Stress','stHigh','h','#dc2626',{f:GH,sec:1,bar:1,low:1}],['stRest','Erholung (Ruhezustand)','stRest','h','#16a34a',{f:GH,sec:1,bar:1}],
+ ['bbCharged','Body Battery geladen','bbCharged','','#2563eb',{f:G0,bar:1}],['bbDrained','Body Battery verbraucht','bbDrained','','#1e3a8a',{f:G0,bar:1}],
+ ['dist','Distanz zu Fuss','distM','km','#0ea5e9',{f:v=>num(Math.round(v/100)/10),bar:1,sum:1}],['act','Aktive Zeit','actS','h','#f97316',{f:GH,sec:1,bar:1,sum:1}],['sed','Sitzzeit','sedS','h','#78716c',{f:GH,sec:1,bar:1,low:1}],
+ ['hyd','Trinkmenge','hydML','l','#0ea5e9',{f:v=>num(Math.round(v/100)/10),bar:1,sum:1}],['sweat','Schweissverlust','sweatML','l','#38bdf8',{f:v=>num(Math.round(v/100)/10),bar:1}],
+ ['fitAge','Fitnessalter','fitAge','J.','#ea580c',{f:G0,sparse:1,low:1}],['endurance','Ausdauer-Score','endurance','','#ea580c',{f:GT,sparse:1}],['hill','Hill Score','hill','','#a16207',{f:G0,sparse:1}],
+ ['ltHr','Laktatschwelle Puls','ltHr','bpm','#be123c',{f:G0,sparse:1}],['ltPace','Laktatschwelle Tempo','ltSpeed','/km','#be123c',{f:v=>mmss(Math.round(1000/v)),sparse:1,low:1,raw:v=>v}],
+ ['pr5k','Prognose 5 km','pr5k','','#ea580c',{f:GMS,sparse:1,low:1}],['pr10k','Prognose 10 km','pr10k','','#ea580c',{f:GMS,sparse:1,low:1}],['prHm','Prognose Halbmarathon','prHm','','#ea580c',{f:GMS,sparse:1,low:1}],['prM','Prognose Marathon','prM','','#c2410c',{f:GMS,sparse:1,low:1}],
+ ['fat','Körperfett','fat','%','#475569',{f:G1,sparse:1,low:1}],['muscle','Muskelmasse','muscle','kg','#475569',{f:G1,sparse:1}],['bmi','BMI','bmi','','#475569',{f:G1,sparse:1}],['water','Körperwasser','water','%','#0284c7',{f:G1,sparse:1}]
+].forEach(([id,t,fld,u,c,o])=>{if(METRICS[id])return;METRICS[id]={t,u,c,get:k=>{const g=gday(k);const v=g?g[fld]:null;return v==null||!Number.isFinite(Number(v))?null:Number(v);},f:o.f,bar:!!o.bar,sum:!!o.sum,low:!!o.low,sparse:!!o.sparse,d:o.d};});
+let LOADC=null,LOADK='';
+function loadOn(k){const sig=GD?GD.ts:0;if(LOADK!==sig){LOADC={};(GD&&Array.isArray(GD.acts)?GD.acts:[]).forEach(a=>{const d=String(a.startTimeLocal||'').slice(0,10);const l=Number(a.activityTrainingLoad)||0;if(l)LOADC[d]=(LOADC[d]||0)+l;});LOADK=sig;}return LOADC[k]||0;}
+const TSTAT={PRODUCTIVE:'Produktiv',MAINTAINING:'Erhaltend',RECOVERY:'Erholung',UNPRODUCTIVE:'Unproduktiv',DETRAINING:'Leistungsabbau',OVERREACHING:'Überlastung',PEAKING:'Höchstform',STRAINED:'Belastet',NO_STATUS:'Kein Status'};
+function trainStatus(){
+ const t=key(new Date()),g=gday(t)||gday(key(addDays(new Date(),-1)));
+ if(g&&g.trStatus){const k=Object.keys(TSTAT).find(x=>g.trStatus.toUpperCase().startsWith(x));if(k)return {t:TSTAT[k],src:'Garmin'};}
+ let ac=0,ch=0;for(let i=0;i<28;i++){const v=loadOn(key(addDays(new Date(),-i)));if(i<7)ac+=v;ch+=v;}
+ if(!ch)return null;const r=ac/(ch/4);
+ const vo=mSeries('vo2',42).filter(p=>p.v!=null),trend=vo.length>1?vo[vo.length-1].v-vo[0].v:0;
+ const t2=r>1.5?'Überlastung':(r<0.6?'Leistungsabbau':(r<0.8?'Erholung':(trend>0.4?'Produktiv':(trend<-0.6?'Unproduktiv':'Erhaltend'))));
+ return {t:t2,src:'berechnet',r};
 }
+function mSeries(id,n,end){const M=METRICS[id],e=end||new Date(),out=[];for(let i=n-1;i>=0;i--){const k=key(addDays(e,-i));const v=M.get(k);out.push({k,v:v==null||!Number.isFinite(v)?null:v});}return out;}
+function mLast(id){const M=METRICS[id];for(let i=0;i<400;i++){const k=key(addDays(new Date(),-i));const v=M.get(k);if(v!=null&&Number.isFinite(v))return {k,v};}return null;}
+const mAvg=pts=>{const v=pts.filter(p=>p.v!=null).map(p=>p.v);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;};
+/* Diagramm: Linie mit Fläche oder Balken, optional Band */
+function chart(pts,o){
+ o=o||{};const W=340,Hh=o.h||150,pl=4,pr=o.mini?4:34,pt=o.mini?4:10,pb=o.mini?2:20,iw=W-pl-pr,ih=Hh-pt-pb,col=o.c||'var(--gym)';
+ const vals=pts.filter(p=>p.v!=null).map(p=>p.v),bands=o.band?pts.map(p=>o.band(p.k)).filter(Boolean):[];
+ if(!vals.length)return o.mini?`<svg class="chart" viewBox="0 0 340 ${o.h||64}"></svg>`:`<div class="nodata">Noch keine Werte in diesem Zeitraum</div>`;
+ let lo=Math.min(...vals,...bands.map(b=>b[0])),hi=Math.max(...vals,...bands.map(b=>b[1]));if(o.bar||o.zero)lo=0;
+ const pad=(hi-lo)*0.12||1;if(!(o.bar||o.zero))lo-=pad;hi+=pad;
+ const n=pts.length,X=i=>pl+(n===1?iw/2:i*iw/(n-1)),Y=v=>pt+ih-(v-lo)/(hi-lo)*ih,bw=Math.max(1.5,iw/n*0.62);
+ const grid=o.mini?'':[0,0.5,1].map(f=>{const v=lo+(hi-lo)*(1-f),y=pt+ih*f;return `<line x1="${pl}" x2="${W-pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="cg"/><text x="${W-pr+4}" y="${(y+3.5).toFixed(1)}" class="cl">${o.fy?o.fy(v):Math.round(v)}</text>`;}).join('');
+ let body='';
+ if(o.band){const seg=[];let cur=[];pts.forEach((p,i)=>{const b=o.band(p.k);if(b)cur.push([i,b]);else if(cur.length){seg.push(cur);cur=[];}});if(cur.length)seg.push(cur);
+  body+=seg.map(s=>`<path d="M${s.map(([i,b])=>`${X(i).toFixed(1)},${Y(b[1]).toFixed(1)}`).join('L')}L${s.slice().reverse().map(([i,b])=>`${X(i).toFixed(1)},${Y(b[0]).toFixed(1)}`).join('L')}Z" fill="${col}" opacity=".13"/>`).join('');}
+ if(o.bar){body+=pts.map((p,i)=>p.v==null?'':`<rect x="${(X(i)-bw/2).toFixed(1)}" y="${Y(p.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0,pt+ih-Y(p.v)).toFixed(1)}" rx="${Math.min(3,bw/2).toFixed(1)}" fill="${col}" opacity="${i===n-1?1:.78}"/>`).join('');
+  if(o.goal&&o.goal<hi)body+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(o.goal).toFixed(1)}" y2="${Y(o.goal).toFixed(1)}" class="cgoal"/>`;}
+ else{const segs=[];let cur=[];pts.forEach((p,i)=>{if(p.v!=null)cur.push([i,p.v]);else if(cur.length&&!o.sparse){segs.push(cur);cur=[];}});if(cur.length)segs.push(cur);
+  const gid='g'+Math.random().toString(36).slice(2,8);
+  body+=`<defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".28"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>`;
+  body+=segs.map(s=>{const d=s.map(([i,v],j)=>`${j?'L':'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');return (s.length>1?`<path d="${d}L${X(s[s.length-1][0]).toFixed(1)},${pt+ih}L${X(s[0][0]).toFixed(1)},${pt+ih}Z" fill="url(#${gid})"/>`:'')+`<path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;}).join('');
+  const lp=[...pts.keys()].reverse().find(i=>pts[i].v!=null);if(lp!=null&&!o.mini)body+=`<circle cx="${X(lp).toFixed(1)}" cy="${Y(pts[lp].v).toFixed(1)}" r="4" fill="${col}" stroke="var(--card)" stroke-width="2"/>`;}
+ const xl=(i,a)=>`<text x="${X(i).toFixed(1)}" y="${Hh-4}" class="cl" text-anchor="${a}">${fmtDM(parseKey(pts[i].k))}</text>`;
+ return `<svg class="chart" viewBox="0 0 ${W} ${Hh}" ${o.mini?'preserveAspectRatio="none" aria-hidden="true"':`role="img" aria-label="${esc(o.label||'Verlauf')}"`}>${grid}${body}${o.mini?'':xl(0,'start')+(n>2?xl(n-1,'end'):'')}</svg>`;
+}
+/* Wochenmittel bei langen Zeiträumen */
+function weekly(pts,sum){const out=[];for(let i=0;i<pts.length;i+=7){const w=pts.slice(i,i+7),v=w.filter(p=>p.v!=null).map(p=>p.v);out.push({k:w[0].k,v:v.length?(sum?v.reduce((a,b)=>a+b,0)/v.length:v.reduce((a,b)=>a+b,0)/v.length):null});}return out;}
+const RANGES=[[7,'7 T'],[30,'30 T'],[90,'90 T'],[365,'1 J']];
+let mOpen=null,mRange=30;
+function metricSheet(id,r){
+ const M=METRICS[id];if(!M)return;mOpen=id;if(r)mRange=r;
+ let pts=mSeries(id,mRange);const raw=pts;if(mRange>90)pts=weekly(pts,M.sum);
+ const last=mLast(id),avg=mAvg(raw),vals=raw.filter(p=>p.v!=null).map(p=>p.v);
+ const prevAvg=mAvg(mSeries(id,mRange,addDays(new Date(),-mRange)));
+ const delta=avg!=null&&prevAvg?Math.round((avg-prevAvg)/prevAvg*100):null;
+ const tot=M.sum&&vals.length?vals.reduce((a,b)=>a+b,0):null;
+ let extra='';
+ if(id==='sleep'||id==='sleepScore'){const nights=mSeries('sleep',7).map(p=>({k:p.k,g:gday(p.k)}));const mx=Math.max(1,...nights.map(n=>n.g&&n.g.sleepS?n.g.sleepS:0));
+  if(nights.some(n=>n.g&&n.g.deepS!=null))extra=`<h4>Schlafphasen, letzte 7 Nächte</h4><div class="stages">${nights.map(n=>{const g=n.g||{},T=g.sleepS||0;const seg=[['deepS','#4338ca'],['lightS','#818cf8'],['remS','#c084fc'],['awakeS','#f9a8d4']].map(([f,c])=>g[f]?`<i style="height:${(g[f]/mx*100).toFixed(1)}%;background:${c}"></i>`:'').join('');return `<div class="slc"><div class="slb">${seg}</div><span>${WD[dayIdx(parseKey(n.k))]}</span><b class="num">${T?fmtH(T):'–'}</b></div>`;}).join('')}</div><div class="slegend"><span style="--c:#4338ca">Tief</span><span style="--c:#818cf8">Leicht</span><span style="--c:#c084fc">REM</span><span style="--c:#f9a8d4">Wach</span></div>`;}
+ if(id==='hrv'){const g=gday(key(new Date()))||gday(key(addDays(new Date(),-1)));if(g&&g.hrvStatus)extra=`<p class="mpill">Status: <b>${esc({BALANCED:'Ausgeglichen',UNBALANCED:'Unausgeglichen',LOW:'Niedrig',POOR:'Schlecht'}[g.hrvStatus]||g.hrvStatus)}</b>${g.hrvWeek?` · 7-Tage-Ø ${Math.round(g.hrvWeek)} ms`:''}</p>`;}
+ showModal(`<div class="mhead"><div><span class="mk" style="--c:${M.c}">${esc(M.t)}</span><div class="mbig num">${last?M.f(last.v):'–'}<small>${last&&M.u?M.u:''}</small></div><p class="mut sm">${last?(last.k===key(new Date())?'heute':fmtShort(parseKey(last.k))):'noch keine Werte'}</p></div><button class="lnk" data-act="closeModal">Schliessen</button></div>
+<div class="seg" role="tablist">${RANGES.map(([d,l])=>`<button role="tab" aria-selected="${d===mRange}" data-act="mRange" data-r="${d}">${l}</button>`).join('')}</div>
+${chart(pts,{c:M.c,bar:M.bar,band:mRange<=90?M.band:null,sparse:M.sparse,goal:id==='steps'?10000:null,fy:M.bar&&vals.length&&Math.max(...vals)>=1000?(v=>Math.round(v/100)/10+'k'):(M.bar?null:M.f),label:M.t})}
+<div class="mstats"><div><span>${M.sum?'Ø pro Tag':'Durchschnitt'}</span><b class="num">${avg!=null?M.f(avg):'–'}</b>${delta!=null&&Math.abs(delta)>=1?`<em class="${(delta>0)!==!!M.low?'up':'down'}">${delta>0?'+':''}${delta} % zur Vorperiode</em>`:''}</div>${tot!=null?`<div><span>Summe</span><b class="num">${M.f(tot)}</b></div>`:`<div><span>Tiefst</span><b class="num">${vals.length?M.f(Math.min(...vals)):'–'}</b></div><div><span>Höchst</span><b class="num">${vals.length?M.f(Math.max(...vals)):'–'}</b></div>`}</div>
+${extra}${M.d?`<p class="mut sm">${esc(M.d)}</p>`:''}`);
+ const mb=modal.querySelector('.mbox');if(mb)mb.classList.add('mwide');
+}
+
+/* ================= Aktivitäten und Bestzeiten ================= */
+const SPORT={running:['Laufen','#ea580c'],treadmill_running:['Laufband','#f97316'],trail_running:['Trailrun','#c2410c'],track_running:['Bahn','#fb923c'],indoor_running:['Laufen indoor','#fdba74'],virtual_run:['Laufen virtuell','#fdba74'],
+ strength_training:['Krafttraining','#5b3fd1'],cycling:['Velo','#0891b2'],road_biking:['Rennvelo','#0891b2'],mountain_biking:['Mountainbike','#0e7490'],indoor_cycling:['Indoor-Velo','#22d3ee'],gravel_cycling:['Gravel','#0e7490'],
+ hiking:['Wandern','#16a34a'],walking:['Gehen','#4ade80'],lap_swimming:['Schwimmen','#2563eb'],open_water_swimming:['Freiwasser','#1d4ed8'],swimming:['Schwimmen','#2563eb'],indoor_rowing:['Rudern','#0d9488'],rowing:['Rudern','#0d9488'],
+ padel:['Padel','#ca8a04'],tennis:['Tennis','#ca8a04'],resort_skiing:['Ski alpin','#64748b'],resort_skiing_snowboarding_ws:['Ski alpin','#64748b'],backcountry_skiing:['Skitouren','#64748b'],backcountry_skiing_snowboarding_ws:['Skitouren','#64748b'],cross_country_skiing_ws:['Langlauf','#64748b'],skate_skiing_ws:['Langlauf Skating','#64748b'],soccer:['Fussball','#dc2626'],basketball:['Basketball','#dc2626'],golf:['Golf','#65a30d'],inline_skating:['Inlineskaten','#f472b6'],hiit:['HIIT','#e11d48'],yoga:['Yoga','#a855f7'],cardio:['Cardio','#f43f5e'],fitness_equipment:['Fitness','#8b5cf6'],multi_sport:['Multisport','#64748b'],other:['Andere','#94a3b8']};
+/* Sportarten für die Statistik: Kategorie + Unterart */
+const CATS=[
+ {id:'run',t:'Laufen',c:'#ea580c',fix:1,m:t=>/run/.test(t)?({treadmill_running:'Laufband',trail_running:'Trail',track_running:'Bahn',indoor_running:'Indoor',ultra_run:'Ultra'}[t]||'Strasse'):null},
+ {id:'racket',t:'Schlägersport',c:'#ca8a04',fix:1,m:t=>/padel/.test(t)?'Padel':(/table_tennis|ping_pong/.test(t)?'Tischtennis':(/pickleball/.test(t)?'Pickleball':(/tennis/.test(t)?'Tennis':(/badminton/.test(t)?'Badminton':(/squash/.test(t)?'Squash':(/racquet|racket/.test(t)?'Andere':null))))))},
+ {id:'gym',t:'Gym',c:'#5b3fd1',fix:1,m:t=>/strength|fitness_equipment|hiit|cardio|crossfit|bootcamp|elliptical|stair|floor_climb/.test(t)?({hiit:'HIIT',elliptical:'Crosstrainer',stair_climbing:'Treppen',indoor_cardio:'Cardio',cardio:'Cardio'}[t]||'Krafttraining'):null},
+ {id:'bike',t:'Velo',c:'#0891b2',fix:1,m:t=>/e_bike|ebike|e_mountain/.test(t)?'E-Bike':(/road_biking|gravel|cyclocross|virtual_ride|track_cycling/.test(t)?'Rennvelo':(/mountain_biking|downhill_biking/.test(t)?'Mountainbike':(/indoor_cycling|spinning/.test(t)?'Indoor':(/cycl|biking|bmx|bike/.test(t)?'Velo':null))))},
+ {id:'swim',t:'Schwimmen',c:'#2563eb',fix:1,m:t=>/swim/.test(t)?(/open_water/.test(t)?'Freiwasser':'Becken'):null},
+ {id:'water',t:'Wassersport',c:'#0d9488',fix:1,m:t=>/kite/.test(t)?'Kiten':(/wing/.test(t)?'Wingen':(/windsurf/.test(t)?'Windsurfen':(/stand_up|^sup/.test(t)?'SUP':(/surf/.test(t)?'Surfen':(/sail/.test(t)?'Segeln':(/kayak|canoe|whitewater|paddl/.test(t)?'Kajak/Kanu':(/wake|water_ski/.test(t)?'Wakeboard':(/rowing_v2|^rowing$/.test(t)?'Rudern':null))))))))},
+ {id:'winter',t:'Wintersport',c:'#64748b',m:t=>/backcountry|ski_tour|touring/.test(t)?'Skitouren':(/cross_country_ski|skate_ski|xc_ski|nordic/.test(t)?'Langlauf':(/snowboard/.test(t)&&!/skiing/.test(t)?'Snowboard':(/snow_shoe|snowshoe/.test(t)?'Schneeschuh':(/ski/.test(t)?'Ski alpin':(/ice_skat|skating_ice|hockey_ice/.test(t)?'Eislaufen':null)))))},
+ {id:'mount',t:'Berg & Wandern',c:'#16a34a',m:t=>/hik|mountaineer|walk|via_ferrata/.test(t)?(/mountaineer/.test(t)?'Bergsteigen':(/walk/.test(t)?'Gehen':'Wandern')):null},
+ {id:'climb',t:'Klettern',c:'#a16207',m:t=>/boulder|climb/.test(t)&&!/stair|floor/.test(t)?(/boulder/.test(t)?'Bouldern':(/indoor/.test(t)?'Halle':'Fels')):null},
+ {id:'team',t:'Teamsport',c:'#dc2626',m:t=>/soccer|football|basketball|volleyball|handball|hockey|rugby|floorball|unihockey|lacrosse|cricket|baseball|softball/.test(t)?({soccer:'Fussball',football:'Fussball',basketball:'Basketball',volleyball:'Volleyball',handball:'Handball',floorball:'Unihockey',hockey:'Hockey',rugby:'Rugby'}[Object.keys({soccer:1,football:1,basketball:1,volleyball:1,handball:1,floorball:1,hockey:1,rugby:1}).find(k=>t.includes(k))]||'Andere'):null},
+ {id:'mind',t:'Yoga & Mobility',c:'#a855f7',m:t=>/yoga|pilates|breath|mobility|stretch|meditat/.test(t)?(/pilates/.test(t)?'Pilates':(/yoga/.test(t)?'Yoga':'Mobility')):null},
+ {id:'fight',t:'Kampfsport',c:'#9f1239',m:t=>/box|mma|martial|kickbox|judo|karate|fencing/.test(t)?(/box/.test(t)?'Boxen':'Kampfsport'):null}];
+const catOf=t=>{t=String(t||'').toLowerCase();for(const C of CATS){const sub=C.m(t);if(sub)return {c:C,sub};}return null;};
+const sportOf=t=>SPORT[t]||[String(t||'andere').replace(/_v\d+$|_ws$/,'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase()),'#a8a29e'];
+const isRunT=t=>/run/i.test(String(t||''));
+/* alle Läufe: Garmin-Verlauf + von Hand eingetragene */
+function allRuns(){
+ const out=[],seen=new Set();
+ (GD&&Array.isArray(GD.acts)?GD.acts:[]).filter(a=>isRunT(a.type)&&a.distance>300).forEach(a=>{seen.add(String(a.id));out.push({day:String(a.startTimeLocal||'').slice(0,10),km:a.distance/1000,sec:a.duration||a.movingDuration||0,hr:a.averageHR||0,elev:a.elevationGain||0,a});});
+ state.runs.forEach(r=>{if(r.gid&&seen.has(r.gid))return;out.push({day:r.day,km:r.km,sec:(r.min||0)*60,hr:r.hr||0,elev:0,a:null});});
+ return out.filter(r=>DRE.test(r.day)).sort((a,b)=>a.day<b.day?1:-1);
+}
+const BEST=[[1000,'1 km'],[5000,'5 km'],[10000,'10 km'],[21097.5,'Halbmarathon'],[42195,'Marathon']];
+function bests(){
+ const runs=allRuns(),res={};
+ BEST.forEach(([m,l])=>{let best=null;
+  runs.forEach(r=>{let t=null,est=false;
+   if(r.a){const f=Object.keys(r.a).filter(k=>/^fastestSplit_\d+$/.test(k)).map(k=>[+k.split('_')[1],r.a[k]]).find(([d])=>Math.abs(d-m)<=m*0.003+2);if(f)t=f[1];}
+   if(t==null&&r.km*1000>=m*0.995&&r.sec>0&&r.km*1000<=m*1.06){t=r.sec*m/(r.km*1000);est=r.km*1000>m*1.01;}
+   if(t!=null&&t>m/7&&(!best||t<best.t))best={t,day:r.day,est};});
+  res[m]=best;});
+ const longest=runs.reduce((b,r)=>!b||r.km>b.km?r:b,null);
+ return {res,longest};
+}
+
+/* ================= Ansicht: Statistik ================= */
+let statSeg='gym',statYear=null;
+const SEGS=[['sport','Sportarten'],['health','Gesundheit'],['best','Bestzeiten'],['year','Jahr']];
+let statSport='gym';
+/* Schlüssel je Sportart: feste Kategorien (mit Unterarten) oder eigene Garmin-Sportart */
+function sportKey(type){const k=catOf(type);if(k)return {id:k.c.id,t:k.c.t,c:k.c.c,sub:k.sub};const t=String(type||'other').toLowerCase(),sp=sportOf(t);return {id:'x_'+t,t:sp[0],c:sp[1],sub:sp[0]};}
+function sportList(){
+ const m={};(GD&&Array.isArray(GD.acts)?GD.acts:[]).forEach(a=>{const k=sportKey(a.type);const o=m[k.id]=m[k.id]||{id:k.id,t:k.t,c:k.c,sec:0};o.sec+=a.duration||a.movingDuration||0;});
+ const fixed=[{id:'gym',t:'Gym',c:'#5b3fd1'},{id:'run',t:'Laufen',c:'#ea580c'}].concat(CATS.filter(C=>C.fix&&C.id!=='run'&&C.id!=='gym').map(C=>({id:C.id,t:C.t,c:C.c,sec:(m[C.id]||{}).sec||0})));
+ return fixed.concat(Object.values(m).filter(x=>!fixed.some(f=>f.id===x.id)).sort((a,b)=>b.sec-a.sec));
+}
+function mCard(id,wide){
+ const M=METRICS[id],l=mLast(id),pts=mSeries(id,14),avg=mAvg(mSeries(id,7));
+ return `<button class="mcard${wide?' wide':''}" data-act="metric" data-m="${id}"><span class="mk" style="--c:${M.c}">${esc(M.t)}</span><b class="num">${l?M.f(l.v):'–'}${l&&M.u?`<small>${M.u}</small>`:''}</b><em>${avg!=null?`Ø 7 T. ${M.f(avg)}`:(l?fmtShort(parseKey(l.k)):'keine Werte')}</em>${chart(pts,{c:M.c,bar:M.bar,h:64,mini:true,sparse:M.sparse}).replace('class="chart"','class="chart mini"')}</button>`;
+}
+function vStats(){
+ if(!SEGS.some(x=>x[0]===statSeg))statSeg='sport';
+ const tabs=`<div class="segmain" role="tablist">${SEGS.map(([k,l])=>`<button role="tab" aria-selected="${k===statSeg}" data-act="statSeg" data-s="${k}">${l}</button>`).join('')}</div>`;
+ if(statSeg==='sport'){const L=sportList();if(!L.some(x=>x.id===statSport))statSport='gym';
+  const chips=`<div class="segbar sports2">${L.map(x=>`<button aria-selected="${x.id===statSport}" data-act="statSport" data-s="${esc(x.id)}"><i style="background:${x.c}"></i>${esc(x.t)}</button>`).join('')}</div>`;
+  return tabs+chips+(statSport==='gym'?stGym():(statSport==='run'?stRun():stSport(statSport)));}
+ const f={health:stHealth,best:stBest,year:stYear}[statSeg];
+ return tabs+f();
+}
+function stGym(){
+ const ws=weekStart(new Date()),v=volume(Date.now()-7*DAY),tg=planTargets();
+ const rows=MUSCLES.filter(m=>tg[m.id]>0||v[m.id]>0).map(m=>{const T=tg[m.id],mx=Math.max(T*1.5,v[m.id],1);return `<div class="mr"><span>${esc(m.name)}</span><div class="tr"><i style="width:${(v[m.id]/mx*100).toFixed(1)}%"></i>${T?`<b style="left:${(T/mx*100).toFixed(1)}%"></b>`:''}</div><em class="num">${num(v[m.id])}${T?' / '+num(T):''}</em></div>`;}).join('');
+ const wk=state.sessions.filter(s=>s.ts>=ws.getTime()),last7=state.sessions.filter(s=>s.ts>=Date.now()-7*DAY);
+ const sets=last7.reduce((a,s)=>a+s.sets.length,0),vol=last7.reduce((a,s)=>a+s.sets.reduce((b,x)=>b+x.w*x.r,0),0);
+ return `<div class="kpis"><div><span>Diese Woche</span><b class="num">${wk.length}</b><em>Trainings</em></div><div><span>7 Tage</span><b class="num">${sets}</b><em>Sätze</em></div><div><span>7 Tage</span><b class="num">${vol>=1000?num(Math.round(vol/100)/10)+'t':Math.round(vol)}</b><em>bewegt (kg × Wdh.)</em></div></div>
+<section class="card"><h3>Muskeln der letzten 7 Tage</h3><p class="mut sm">Hauptmuskel zählt 1 Satz, Hilfsmuskel 0,5. Strich = Plan aus A + B.</p><div class="body">${bodyMap(v,id=>tg[id]>0?v[id]/tg[id]:v[id]/4)}<div class="mrows">${rows||'<p class="empty">Noch keine Trainings in den letzten 7 Tagen.</p>'}</div></div></section>`;
+}
+const HGROUPS=[['Erholung & Schlaf',['ready','bb','bbCharged','bbDrained','sleep','sleepScore','deep','rem','light','awake','nap','sleepStress','restless','hrv','rhr','rhr7','resp','respLow','respHigh','spo2','spo2Low','skinTemp']],
+ ['Stress & Belastung',['stress','stressMax','stHigh','stRest','trReady','load']],
+ ['Aktivität',['steps','dist','floors','imin','act','sed','kcal','akcal','hyd','sweat']],
+ ['Herz & Leistung',['vo2','fitAge','endurance','hill','hrMin','hrMax','ltHr','ltPace','pr5k','pr10k','prHm','prM']],
+ ['Körper',['weight','fat','muscle','water','bmi']]];
+function sleepPhases(){
+ const l=['sleepS','deepS'].map(()=>0);let k=null;for(let i=0;i<4;i++){const kk=key(addDays(new Date(),-i)),g=gday(kk);if(g&&g.sleepS&&(g.deepS||g.remS||g.lightS)){k=kk;break;}}
+ if(!k)return '';const g=gday(k),P=[['deepS','Tief','#4338ca'],['lightS','Leicht','#a78bfa'],['remS','REM','#7c3aed'],['awakeS','Wach','#cbd5e1']].filter(p=>g[p[0]]>0),tot=P.reduce((a,p)=>a+g[p[0]],0);
+ return `<section class="card"><div class="chead"><h3>Schlafphasen</h3><span class="mut sm">${fmtShort(parseKey(k))} · ${fmtH(g.sleepS)} h</span></div><div class="sph">${P.map(p=>`<i style="flex:${g[p[0]]};background:${p[2]}"></i>`).join('')}</div><div class="sphl">${P.map(p=>`<span><i style="background:${p[2]}"></i>${p[1]} <b class="num">${fmtH(g[p[0]])}</b> <em>${Math.round(g[p[0]]/tot*100)} %</em></span>`).join('')}</div></section>`;
+}
+function stHealth(){
+ if(!GD&&!Object.keys(state.readiness).length)return `<section class="card"><p class="empty">Hier erscheinen alle Gesundheitswerte von Garmin – Body Battery, Schlaf mit Phasen, HRV, Ruhepuls, Stress, SpO₂, Atmung, Schritte, VO₂max, Körperwerte und mehr, jeweils mit Verlauf über 7 Tage bis 1 Jahr. Sobald die Garmin-Automatik läuft (Einstellungen → Garmin), füllt sich das von selbst.</p></section>`;
+ const has=id=>id==='ready'||!!mLast(id),missing=[];
+ const out=HGROUPS.map(([t,ids])=>{const ok=ids.filter(id=>METRICS[id]&&has(id));ids.forEach(id=>{if(METRICS[id]&&!has(id))missing.push(METRICS[id].t);});
+  if(!ok.length)return '';return `<h3 class="hgrp">${t}</h3>${t==='Erholung & Schlaf'?sleepPhases():''}<div class="mgrid">${ok.map(id=>mCard(id,id==='ready')).join('')}</div>`;}).join('');
+ return out+`<p class="mut sm center">Antippen für den Verlauf über 7 Tage bis 1 Jahr.</p>${missing.length?`<details class="card hmiss"><summary>Noch keine Daten (${missing.length})</summary><p class="mut sm">${missing.map(esc).join(' · ')}</p><p class="mut sm">Diese Werte erscheinen automatisch, sobald Garmin sie liefert. Manche misst die Uhr nur mit aktivierter Funktion (z. B. Pulsoximeter, Trinkmenge in der App, Waage für Körperwerte), andere gibt die Garmin-Schnittstelle möglicherweise nicht heraus.</p></details>`:''}`;
+}
+function stRun(){
+ const runs=allRuns(),c=ctx(),ws=weekStart(new Date());
+ const wk=[];for(let i=11;i>=0;i--){const s=addDays(ws,-7*i),e=addDays(s,7),k0=key(s),k1=key(e);const done=runs.filter(r=>r.day>=k0&&r.day<k1).reduce((a,r)=>a+r.km,0);const plan=weekDates(s).map(d=>PLAN_MAP[key(d)]?planRun(PLAN_MAP[key(d)],c):null).filter(Boolean).reduce((a,r)=>a+r.km,0);wk.push({s,done,plan});}
+ const mk=Math.max(10,...wk.map(x=>Math.max(x.done,x.plan)));
+ const bars=wk.map((x,i)=>`<div class="wcol"><div class="wbar">${x.plan?`<i class="pl" style="height:${(x.plan/mk*100).toFixed(1)}%"></i>`:''}<i class="dn" style="height:${(x.done/mk*100).toFixed(1)}%"></i></div><span>${i===11?'jetzt':(i%3===2?fmtDM(x.s):'')}</span></div>`).join('');
+ const yr=String(new Date().getFullYear()),ry=runs.filter(r=>r.day.startsWith(yr)),m4=runs.filter(r=>r.day>=key(addDays(new Date(),-28))&&r.sec>0);
+ const pace=m4.length?m4.reduce((a,r)=>a+r.sec,0)/m4.reduce((a,r)=>a+r.km,0):0;
+ const doneN=PLAN_ROWS.filter(r=>r[1]!=='RACE'&&r[0]<=key(new Date())).filter(r=>{const d=parseKey(r[0]),x=effective(d,c,state.overrides);return x.type==='run'&&isDone(x,d);}).length;
+ const list=runs.slice(0,8).map(r=>`<li><div class="rl1"><b>${fmtShort(parseKey(r.day))}</b><small>${r.a&&r.a.activityName?esc(r.a.activityName):'Lauf'}</small></div><div class="rl2"><b class="num">${km(Math.round(r.km*10)/10)}</b><small>${r.sec?mmss(Math.round(r.sec/r.km))+' /km':''}${r.hr?' · '+Math.round(r.hr)+' bpm':''}</small></div></li>`).join('');
+ return `<div class="kpis"><div><span>${yr}</span><b class="num">${thou(ry.reduce((a,r)=>a+r.km,0))}</b><em>km · ${ry.length} Läufe</em></div><div><span>Ø Pace 4 Wo.</span><b class="num">${pace?mmss(Math.round(pace)):'–'}</b><em>/km</em></div><div><span>Marathonplan</span><b class="num">${doneN}/${PLAN_COUNT}</b><em>erledigt</em></div></div>
+<section class="card"><div class="chead"><h3>Wochenkilometer</h3><span class="legend2"><i class="dn"></i>gelaufen <i class="pl"></i>Plan</span></div><div class="wchart">${bars}</div></section>
+<div class="mgrid">${mCard('vo2',true)}</div>
+<section class="card"><h3>Letzte Läufe</h3>${list?`<ul class="rl">${list}</ul>`:'<p class="empty">Noch keine Läufe.</p>'}</section>`;
+}
+function stSport(id){
+ const C=sportList().find(x=>x.id===id);if(!C)return '';
+ if(!GD)return `<section class="card sempty"><span class="sdot" style="--c:${C.c}"></span><h3>${esc(C.t)}</h3><p class="mut">Hier erscheinen deine ${esc(C.t)}-Einheiten, sobald die Garmin-Automatik Daten geliefert hat (Einstellungen → Garmin).</p></section>`;
+ const yr=String(new Date().getFullYear()),all=(GD&&Array.isArray(GD.acts)?GD.acts:[]).map(a=>({a,k:sportKey(a.type)})).filter(x=>x.k.id===id).sort((x,y)=>x.a.startTimeLocal<y.a.startTimeLocal?1:-1);
+ if(!all.length)return `<section class="card sempty"><span class="sdot" style="--c:${C.c}"></span><h3>${C.t}</h3><p class="mut">Noch keine ${C.t==='Gym'?'Krafttrainings':C.t+'-Einheiten'} von Garmin. Sobald deine Uhr eine solche Aktivität aufzeichnet, erscheint sie hier.</p></section>`;
+ const ya=all.filter(x=>String(x.a.startTimeLocal).startsWith(yr)),dur=x=>x.a.duration||x.a.movingDuration||0;
+ const sec=ya.reduce((s,x)=>s+dur(x),0),dist=ya.reduce((s,x)=>s+(x.a.distance||0),0),hrs2=ya.filter(x=>x.a.averageHR),hr=hrs2.length?hrs2.reduce((s,x)=>s+x.a.averageHR,0)/hrs2.length:0,kc=ya.reduce((s,x)=>s+(x.a.calories||0),0);
+ const subs={};ya.forEach(x=>{const o=subs[x.k.sub]=subs[x.k.sub]||{n:0,sec:0,m:0};o.n++;o.sec+=dur(x);o.m+=x.a.distance||0;});
+ const sl=Object.entries(subs).sort((a,b)=>b[1].sec-a[1].sec),mx=Math.max(1,...sl.map(x=>x[1].sec));
+ const mon=[...Array(12)].map((_,i)=>{const p=`${yr}-${String(i+1).padStart(2,'0')}`;return ya.filter(x=>String(x.a.startTimeLocal).startsWith(p)).reduce((s,x)=>s+dur(x),0)/3600;}),mm=Math.max(1,...mon),ML=['J','F','M','A','M','J','J','A','S','O','N','D'];
+ const tile=(l,v,e)=>`<div><span>${l}</span><b class="num">${v}</b><em>${e||'&nbsp;'}</em></div>`;
+ const list=all.slice(0,10).map(x=>{const a=x.a,d=String(a.startTimeLocal).slice(0,10);return `<li><div class="rl1"><b>${fmtShort(parseKey(d))}</b><small>${esc(x.k.sub)}${a.activityName&&a.activityName!==x.k.sub?' · '+esc(a.activityName):''}</small></div><div class="rl2"><b class="num">${a.distance>50?km(Math.round(a.distance/100)/10):fmtH(dur(x))+' h'}</b><small>${a.distance>50?fmtH(dur(x))+' h':''}${a.averageHR?(a.distance>50?' · ':'')+Math.round(a.averageHR)+' bpm':''}</small></div></li>`;}).join('');
+ return `<section class="yhero" style="background:linear-gradient(135deg,${C.c},color-mix(in srgb,${C.c} 45%,#111))"><span>${C.t} · ${yr}</span><b class="num">${fmtH(sec)}<small>h</small></b><em>${ya.length} ${ya.length===1?'Einheit':'Einheiten'}${dist>0?' · '+thou(dist/1000)+' km':''}</em></section>
+<div class="kpis">${tile('Einheiten',ya.length,yr)}${tile('Ø Dauer',ya.length?fmtH(sec/ya.length):'–','h')}${dist>0?tile('Distanz',thou(dist/1000),'km'):tile('Kalorien',thou(kc),'kcal')}${hr?tile('Ø Puls',Math.round(hr),'bpm'):''}${dist>0&&kc?tile('Kalorien',thou(kc),'kcal'):''}${sec&&dist>0?tile('Ø Tempo',/^(bike|water|winter)$/.test(id)?num(Math.round(dist/sec*36)/10):mmss(Math.round(sec/(dist/1000))),/^(bike|water|winter)$/.test(id)?'km/h':'/km'):''}</div>
+${sl.length>1?`<section class="card"><h3>Aufteilung ${yr}</h3><ul class="sports">${sl.map(([k,o])=>`<li><div class="sp1"><i style="background:${C.c}"></i><b>${esc(k)}</b><span class="num">${fmtH(o.sec)} h</span></div><div class="spbar"><i style="width:${(o.sec/mx*100).toFixed(1)}%;background:${C.c}"></i></div><small>${o.n} ${o.n===1?'Einheit':'Einheiten'}${o.m>50?' · '+thou(o.m/1000)+' km':''}</small></li>`).join('')}</ul></section>`:''}
+<section class="card"><h3>Stunden pro Monat</h3><div class="mchart">${mon.map((v,i)=>`<div class="mcol"><div class="mbar"><i style="height:${(v/mm*100).toFixed(1)}%;background:${C.c}"></i></div><span>${ML[i]}</span>${v?`<em class="num">${v>=10?Math.round(v):num(Math.round(v*10)/10)}</em>`:''}</div>`).join('')}</div></section>
+<section class="card"><h3>Letzte Einheiten</h3><ul class="rl">${list}</ul></section>`;
+}
+function stBest(){
+ const {res,longest}=bests();
+ const goal={21097.5:'Plan: HM-Test ≤ 1:41',42195:`Ziel ${hm(state.settings.target)}`};
+ const cards=BEST.map(([m,l])=>{const b=res[m];return `<div class="bcard b${String(m).replace('.','')}${b?'':' none'}"><span>${l}</span><b class="num">${b?fmtT(b.t):'–'}</b><em>${b?`${mmss(Math.round(b.t/(m/1000)))} /km · ${fmtShort(parseKey(b.day))} ${parseKey(b.day).getFullYear()}${b.est?' · aus Ø-Pace':''}`:(goal[m]||'noch keine Zeit')}</em>${b&&goal[m]?`<i>${goal[m]}</i>`:''}</div>`;}).join('');
+ const vmax=GKEYS().map(k=>GD.days[k].vo2).filter(Number.isFinite);
+ return `<div class="bgrid">${cards}<div class="bcard lr"><span>Längster Lauf</span><b class="num">${longest?km(Math.round(longest.km*10)/10):'–'}</b><em>${longest?`${fmtShort(parseKey(longest.day))} ${parseKey(longest.day).getFullYear()}${longest.sec?' · '+fmtT(longest.sec):''}`:'noch kein Lauf'}</em></div><div class="bcard vo"><span>Höchste VO₂max</span><b class="num">${vmax.length?num(Math.max(...vmax)):'–'}</b><em>${vmax.length?'laut Garmin':'noch keine Werte'}</em></div></div><p class="mut sm center">Bestzeiten aus deinen Garmin-Läufen (schnellster Abschnitt). «aus Ø-Pace» = aus einem längeren Lauf hochgerechnet.</p>`;
+}
+function stYear(){
+ const yrs=[...new Set([String(new Date().getFullYear()),...GKEYS().map(k=>k.slice(0,4)),...state.runs.map(r=>r.day.slice(0,4)),...state.sessions.map(s=>String(new Date(s.ts).getFullYear()))])].filter(y=>/^\d{4}$/.test(y)).sort();
+ if(!statYear||!yrs.includes(statYear))statYear=yrs[yrs.length-1];
+ const Y=statYear,days=GKEYS().filter(k=>k.startsWith(Y)).map(k=>GD.days[k]);
+ const sum=f=>days.reduce((a,d)=>a+(Number.isFinite(d[f])?d[f]:0),0),cnt=f=>days.filter(d=>Number.isFinite(d[f])).length,avg=f=>cnt(f)?sum(f)/cnt(f):null;
+ const acts=(GD&&Array.isArray(GD.acts)?GD.acts:[]).filter(a=>String(a.startTimeLocal||'').startsWith(Y));
+ const by={};acts.forEach(a=>{const k=sportKey(a.type),t=k.id;const o=by[t]=by[t]||{n:0,sec:0,m:0,subs:{},t:k.t,c:k.c};o.n++;o.sec+=a.duration||a.movingDuration||0;o.m+=a.distance||0;o.subs[k.sub]=(o.subs[k.sub]||0)+1;});
+ const gymN=state.sessions.filter(s=>String(new Date(s.ts).getFullYear())===Y).length;
+ const types=Object.entries(by).sort((a,b)=>b[1].sec-a[1].sec),mxs=Math.max(1,...types.map(t=>t[1].sec));
+ const totalSec=types.reduce((a,t)=>a+t[1].sec,0);
+ const runs=allRuns().filter(r=>r.day.startsWith(Y)),rkm=runs.reduce((a,r)=>a+r.km,0),rsec=runs.filter(r=>r.sec).reduce((a,r)=>a+r.sec,0),rkm2=runs.filter(r=>r.sec).reduce((a,r)=>a+r.km,0);
+ const mon=[...Array(12)].map((_,i)=>{const p=`${Y}-${String(i+1).padStart(2,'0')}`;return runs.filter(r=>r.day.startsWith(p)).reduce((a,r)=>a+r.km,0);}),mm=Math.max(10,...mon);
+ const ML=['J','F','M','A','M','J','J','A','S','O','N','D'];
+ const months=[...Array(12)].map((_,i)=>{const p=`${Y}-${String(i+1).padStart(2,'0')}`;const parts=types.map(([t,o])=>[o.c,acts.filter(a=>String(a.startTimeLocal).startsWith(p)&&sportKey(a.type).id===t).reduce((s,a)=>s+(a.duration||a.movingDuration||0),0)/3600]).filter(x=>x[1]>0);const gs=state.sessions.filter(x=>key(new Date(x.ts)).startsWith(p)).reduce((s2,x)=>s2+x.dur,0)/3600;if(gs&&!by.gym)parts.push(['#5b3fd1',gs]);return {parts,tot:parts.reduce((s2,x)=>s2+x[1],0)};}),mmax=Math.max(1,...months.map(m=>m.tot));
+ const tile=(l,v,s)=>`<div><span>${l}</span><b class="num">${v}</b><em>${s||'&nbsp;'}</em></div>`;
+ return `<div class="segbar years">${yrs.map(y=>`<button aria-selected="${y===Y}" data-act="statYear" data-y="${y}">${y}</button>`).join('')}</div>
+<section class="yhero"><span>${Y}</span><b class="num">${fmtH(totalSec)}<small>h</small></b><em>${acts.length} Aktivitäten · ${types.length} Sportarten${gymN?` · ${gymN} Gym-Trainings mit der App`:''}</em></section>
+<div class="kpis k4">${tile('Schritte',cnt('steps')?thou(sum('steps')):'–',cnt('steps')?`Ø ${thou(avg('steps'))} pro Tag`:'')}${tile('Zu Fuss',cnt('distM')?thou(sum('distM')/1000)+' km':'–','alle Schritte')}${tile('Aktive kcal',cnt('akcal')?thou(sum('akcal')):'–','')}${tile('Intensitätsminuten',days.length?thou(sum('modMin')+2*sum('vigMin')):'–','')}${tile('Ø Schlaf',avg('sleepS')?fmtH(avg('sleepS'))+' h':'–','')}${tile('Ø Ruhepuls',avg('rhr')?Math.round(avg('rhr'))+' bpm':'–','')}${tile('Stockwerke',cnt('floors')?thou(sum('floors')):'–','')}${tile('Ø Stress',avg('stress')?Math.round(avg('stress')):'–','')}</div>
+<section class="card"><h3>Sportarten</h3>${types.length?`<ul class="sports">${types.map(([t,o])=>{const n=o.t,c=o.c;return `<li><div class="sp1"><i style="background:${c}"></i><b>${esc(n)}</b><span class="num">${fmtH(o.sec)} h</span></div><div class="spbar"><i style="width:${(o.sec/mxs*100).toFixed(1)}%;background:${c}"></i></div><small>${o.n} ${o.n===1?'Einheit':'Einheiten'}${o.m>0?' · '+thou(o.m/1000)+' km':''}${Object.keys(o.subs).length>1?' · '+Object.entries(o.subs).map(([k,v])=>`${esc(k)} ${v}`).join(', '):''}</small></li>`;}).join('')}</ul>`:'<p class="empty">Keine Aktivitäten von Garmin in diesem Jahr.</p>'}</section>
+<section class="card"><h3>Stunden pro Monat, alle Sportarten</h3><div class="mchart stack">${months.map((m,i)=>`<div class="mcol"><div class="mbar">${m.parts.map(([c,h])=>`<i style="height:${(h/mmax*100).toFixed(2)}%;background:${c}"></i>`).join('')}</div><span>${ML[i]}</span>${m.tot?`<em class="num">${m.tot>=10?Math.round(m.tot):num(Math.round(m.tot*10)/10)}</em>`:''}</div>`).join('')}</div><div class="slegend">${types.slice(0,8).map(([t,o])=>`<span style="--c:${o.c}">${esc(o.t)}</span>`).join('')}</div></section>
+<section class="card"><h3>Laufen ${Y}</h3><div class="kpis k4 flat">${tile('Distanz',thou(rkm)+' km','')}${tile('Läufe',runs.length,'')}${tile('Ø Pace',rkm2?mmss(Math.round(rsec/rkm2))+' /km':'–','')}${tile('Längster',runs.length?km(Math.round(Math.max(...runs.map(r=>r.km))*10)/10):'–','')}</div></section>`;
+}
+
 function drawProgress(){
  const s=$('#prog');if(progRO){progRO.disconnect();progRO=null;}if(!s)return;
  const pts=progressPoints(statsEx);
@@ -709,11 +1012,11 @@ function drawProgress(){
 }
 
 /* ================= Ansicht: Mehr ================= */
-const ROLE_LABEL={A:'Gym A',B:'Gym B',Q:'Qualitätslauf',E:'Lockerer Lauf',L:'Long Run',X:'Optionaler Lauf'};
+const ROLE_LABEL={A:'Gym A',B:'Gym B',C:'Gym C (optional)',Q:'Qualitätslauf',E:'Lockerer Lauf',L:'Long Run',X:'Optionaler Lauf'};
 function vMore(){
  const s=state.settings,c=ctx(),standalone=(window.navigator.standalone===true)||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches);
- const roleSel=r=>`<label for="role-${r}"><span>${ROLE_LABEL[r]}</span><select id="role-${r}" data-role="${r}">${GYM_DAYS.map(i=>`<option value="${i}" ${s.days[r]===i?'selected':''}>${WDL[i]}</option>`).join('')}</select></label>`;
- return `<section class="card"><h3>Wochenrhythmus</h3><p class="mut sm">Läufe liegen fest nach deinem Marathonplan: Di, Do, Sa. Die Gym-Tage wählst du hier, einzelne Tage änderst du in der Wochenleiste.</p><div class="roles">${['A','B'].map(roleSel).join('')}</div></section>
+ const roleSel=r=>`<label for="role-${r}"><span>${ROLE_LABEL[r]}</span><select id="role-${r}" data-role="${r}">${r==='C'?`<option value="-1" ${s.days.C<0?'selected':''}>keiner</option>`:''}${GYM_DAYS.map(i=>`<option value="${i}" ${s.days[r]===i?'selected':''}>${WDL[i]}</option>`).join('')}</select></label>`;
+ return `<section class="card"><h3>Wochenrhythmus</h3><p class="mut sm">Läufe liegen fest nach deinem Marathonplan: Di, Do, Sa. Die Gym-Tage wählst du hier, einzelne Tage änderst du in der Wochenleiste.</p><div class="roles">${['A','B','C'].map(roleSel).join('')}</div></section>
 <section class="card"><h3>Marathon</h3>
 <label class="field" for="set-rname"><span>Rennen</span><input type="text" id="set-rname" value="${esc(s.raceName)}" maxlength="60"></label>
 <label class="field" for="set-race"><span>Renntag</span><input type="date" id="set-race" value="${esc(s.race)}"></label>
@@ -732,7 +1035,7 @@ function vMore(){
 
 /* ================= Rahmen ================= */
 const inViewer=/claude|anthropic/.test(location.hostname);
-const TITLES={heute:'Heute',gym:'Gym',laufen:'Laufen',statistik:'Statistik',mehr:'Mehr'};
+const TITLES={heute:'Heute',gym:'Gym',laufen:'Laufen',statistik:'Statistik',mehr:'Einstellungen'};
 let tab='heute',backupCache='';
 const view=$('#view'),sheet=$('#sheet'),modal=$('#modal'),toastEl=$('#toast'),gate=$('#gate');
 function render(){
@@ -741,7 +1044,7 @@ function render(){
  ensurePack();
  const today=new Date();
  $('#title').textContent=TITLES[tab];
- $('#subtitle').textContent=tab==='heute'?fmtLong(today):(tab==='gym'?'Training A, B und C':(tab==='laufen'?state.settings.raceName:(tab==='statistik'?'Muskeln, Erholung, Kilometer':'Plan, Garmin, Daten')));
+ $('#subtitle').textContent=tab==='heute'?fmtLong(today):'';
  document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
  const fn={heute:vToday,gym:vGym,laufen:vRun,statistik:vStats,mehr:vMore}[tab];
  view.innerHTML=banner()+fn();paintBodies(view);
@@ -792,8 +1095,8 @@ function startWorkout(t){
  if(!state.active){const items=tpl(t).items.map(i=>Object.assign({},i));state.active={t,ts:Date.now(),rest:0,restLen:0,beeped:true,view:'list',cur:0,paused:0,pauseMs:0,items,rows:buildRows(items)};save();}
  openLogger();
 }
-function openLogger(){sheet.hidden=false;document.body.classList.add('lock');drawLogger();clearInterval(tickH);tickH=setInterval(tick,1000);tick();}
-function closeLogger(){clearInterval(tickH);tickH=null;sheet.hidden=true;sheet.innerHTML='';document.body.classList.remove('lock');}
+function openLogger(){sheet.hidden=false;sheet.className='sheet live g'+(state.active?state.active.t:'A');document.body.classList.add('lock');drawLogger();clearInterval(tickH);tickH=setInterval(tick,1000);tick();}
+function closeLogger(){clearInterval(tickH);tickH=null;sheet.hidden=true;sheet.className='sheet';sheet.innerHTML='';document.body.classList.remove('lock');}
 function drawLogger(){
  const a=state.active;if(!a)return;
  if(a.view==='ex'&&a.items[a.cur])drawExercise();else drawOverview();
@@ -1171,7 +1474,14 @@ function applyGarmin(txt){
  try{navigator.clipboard.writeText('').catch(()=>{});}catch(e){}
 }
 /* ===== Automatisch: GitHub Actions legt garmin.bin (AES-256-GCM) auf die Webseite ===== */
-let gSyncAt=0,gBusy=false;
+let gSyncAt=0,gBusy=false;const GSTORE='trainingsplan.garmin';
+async function loadGarminLocal(){
+ if(!state||!state.settings.gKey||GD)return;
+ try{const o=JSON.parse(localStorage.getItem(GSTORE)||'null');if(!okObj(o))return;
+  const k=await crypto.subtle.importKey('raw',fromB64u(state.settings.gKey),'AES-GCM',false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(o.iv),additionalData:te.encode('tp|garmin|v1')},k,fromB64(o.ct));
+  GD=JSON.parse(new TextDecoder().decode(pt));if(tab==='statistik'||tab==='heute')render();}catch(e){}
+}
 async function syncGarmin(force){
  if(demo||!state||!state.settings.gKey||gBusy)return;
  if(!force&&Date.now()-gSyncAt<5*60000)return;
@@ -1183,12 +1493,13 @@ async function syncGarmin(force){
   const k=await crypto.subtle.importKey('raw',fromB64u(state.settings.gKey),'AES-GCM',false,['decrypt']);
   const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(o.iv),additionalData:te.encode('tp|garmin|v1')},k,fromB64(o.ct));
   const g=JSON.parse(new TextDecoder().decode(pt));if(!okObj(g))throw new Error('inhalt');
+  GD=g;try{localStorage.setItem(GSTORE,JSON.stringify(o));}catch(e){}
   const ts=cn(g.ts,0,4e12,0);
-  if(ts&&ts===state.settings.gSeen&&!force)return;
+  if(ts&&ts===state.settings.gSeen&&!force){if(tab==='statistik'||tab==='heute')render();return;}
   const res=mergeGarmin(g);state.settings.gSeen=ts;state.settings.gLast=ts||Date.now();save();
   if(res.nDay||res.nRun||force)render();
   if(res.nRun)toast(res.nRun===1?'Garmin: 1 Lauf eingetragen':`Garmin: ${res.nRun} Läufe eingetragen`);else if(force)toast('Garmin-Daten sind aktuell');
- }catch(e){if(force)infoBox('Entschlüsseln nicht möglich','Der Schlüssel in GitHub (TP_DATA_KEY) passt nicht zu dem in der App. Kopiere ihn unter Mehr → Garmin nochmals nach GitHub.');}
+ }catch(e){if(force)infoBox('Entschlüsseln nicht möglich','Der Schlüssel in GitHub (TP_DATA_KEY) passt nicht zu dem in der App. Kopiere ihn unter Einstellungen → Garmin nochmals nach GitHub.');}
  finally{gBusy=false;}
 }
 function fromB64u(s){return fromB64(String(s).replace(/-/g,'+').replace(/_/g,'/'));}
@@ -1277,7 +1588,12 @@ const A={
  gAuto:()=>{if(demo){demoBlock();return;}if(!state.settings.gKey)commit(()=>{state.settings.gKey=newGKey();});gSetup();},
  copyGKey:()=>{try{navigator.clipboard.writeText(state.settings.gKey).then(()=>toast('Schlüssel kopiert'),()=>toast('Kopieren nicht möglich – Feld antippen und kopieren'));}catch(e){toast('Kopieren nicht möglich');}},
  gSyncNow:()=>syncGarmin(true),
- gOff:()=>confirmBox('Automatik ausschalten?','Die App holt keine Garmin-Daten mehr von der Webseite. Lösche auf GitHub auch die Secrets.','Ausschalten',()=>commit(()=>{state.settings.gKey='';state.settings.gSeen=0;}),true),
+ gOff:()=>confirmBox('Automatik ausschalten?','Die App holt keine Garmin-Daten mehr von der Webseite. Lösche auf GitHub auch die Secrets.','Ausschalten',()=>{GD=null;try{localStorage.removeItem(GSTORE);}catch(e){}commit(()=>{state.settings.gKey='';state.settings.gSeen=0;});},true),
+ metric:d=>metricSheet(d.m),
+ mRange:d=>{const r=+d.r;if(mOpen&&[7,30,90,365].includes(r))metricSheet(mOpen,r);},
+ statSeg:d=>{if(SEGS.some(x=>x[0]===d.s)){statSeg=d.s;render();window.scrollTo(0,0);}},
+ statYear:d=>{statYear=String(d.y);render();},
+ statSport:d=>{statSport=String(d.s);render();},
  freshStart:()=>confirmBox('Neu beginnen?','Die alten, verschlüsselten Daten werden gelöscht. Du startest mit einem leeren Plan.','Neu beginnen',()=>{try{[STORE,OLD2,OLD1,FAILS].forEach(k=>localStorage.removeItem(k));}catch(e){}state=fresh();flush();hideGate();go('heute');},true),
  showDemo:()=>{realState=state;demo=true;state=demoState();go('heute');},
  setupDemo:()=>{realState=null;demo=true;state=demoState();hideGate();go('heute');},
@@ -1322,7 +1638,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  const t=e.target;if(!state)return;
- if(t.dataset&&t.dataset.role){const r=t.dataset.role,v=parseInt(t.value,10);if(!(r==='A'||r==='B')||!GYM_DAYS.includes(v))return;commit(()=>{const D=state.settings.days,o=r==='A'?'B':'A';if(D[o]===v)D[o]=D[r];D[r]=v;});return;}
+ if(t.dataset&&t.dataset.role){const r=t.dataset.role,v=parseInt(t.value,10);if(!['A','B','C'].includes(r)||!(GYM_DAYS.includes(v)||(r==='C'&&v===-1)))return;commit(()=>{const D=state.settings.days;if(v>=0){const o=['A','B','C'].find(x=>x!==r&&D[x]===v);if(o)D[o]=o==='C'&&D[r]<0?-1:D[r];if(o&&o!=='C'&&D[o]<0)D[o]=GYM_DAYS.find(x=>!['A','B','C'].some(y=>D[y]===x));}D[r]=v;});return;}
  if(t.dataset&&t.dataset.sw){if(demo){demoBlock();return;}const v=parseNum(t.value),id=t.dataset.sw;if(v==null||v<0)delete state.settings.startW[id];else state.settings.startW[id]=cn(v,0,500,0);document.querySelectorAll(`[data-sw="${id}"]`).forEach(x=>{if(x!==t)x.value=t.value;});save();toast('Startgewicht gespeichert');return;}
  if(t.dataset&&t.dataset.note){if(demo){demoBlock();return;}const id=t.dataset.note,v=cs(t.value.trim(),200);if(!EX[id])return;if(v)state.exNotes[id]=v;else delete state.exNotes[id];document.querySelectorAll('[data-note]').forEach(x=>{if(x!==t&&x.dataset.note===id)x.value=v;});save();toast('Notiz gespeichert');return;}
  if(t.id==='set-race'&&DRE.test(t.value))commit(()=>{state.settings.race=t.value;});
@@ -1338,11 +1654,13 @@ document.addEventListener('visibilitychange',()=>{
  if(state){render();if(state.active&&!sheet.hidden)tick();}
 });
 window.addEventListener('pagehide',()=>{flush();});
+/* solange die App offen ist: alle 5 Minuten nach neuen Garmin-Werten schauen */
+setInterval(()=>{if(!document.hidden)syncGarmin(false);},5*60000);
 
 tab=TITLES[location.hash.slice(1)]?location.hash.slice(1):'heute';
 (function boot(){
  const p=readRaw(PLAIN);
- if(okObj(p)){state=sanitize(p);go(tab);syncGarmin(false);return;}
+ if(okObj(p)){state=sanitize(p);go(tab);loadGarminLocal().then(()=>syncGarmin(false));return;}
  if(readRec()&&window.isSecureContext&&window.crypto&&crypto.subtle){showGate('lock');return;}
  let base=fresh();try{const old=localStorage.getItem(OLD1);if(old)base=sanitize(JSON.parse(old));}catch(e){}
  state=base;flush();go(tab);
