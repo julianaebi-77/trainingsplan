@@ -634,6 +634,17 @@ const sparkC=(vals,col,bar)=>{const p=vals.map((v,i)=>({v,i})).filter(x=>x.v!=nu
  return `<svg class="tfs" viewBox="0 0 300 48" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".28"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="${d}L${X(l.i).toFixed(1)},48L${X(p[0].i).toFixed(1)},48Z" fill="url(#${g})"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="${X(l.i).toFixed(1)}" cy="${Y(l.v).toFixed(1)}" r="3.5" fill="${col}"/></svg>`;};
 function tfRing(id,label,mid,sub,frac,col){const C=2*Math.PI*29,f=Math.max(0,Math.min(1,frac||0));
  return `<button class="tfg tbtn" data-act="metric" data-m="${id}"><svg viewBox="0 0 72 72" class="tfr" aria-hidden="true"><circle cx="36" cy="36" r="29" class="tfb"/><circle cx="36" cy="36" r="29" class="tff" style="stroke:${col}" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-f)).toFixed(1)}" transform="rotate(-90 36 36)"/></svg><b class="num">${mid}</b><span>${label}</span><em>${sub||'&nbsp;'}</em></button>`;}
+/* Trainingszustand: Status, Belastung 7 Tage gegen Ø der letzten 4 Wochen (ACWR) als Skala, Erklärung, Balken 14 Tage */
+const TZD={'Leistungsabbau':'Deutlich weniger Belastung als in den letzten Wochen – deine Form nimmt langsam ab.','Erholung':'Weniger Belastung als üblich – gut, um dich zu erholen.','Erhaltend':'Belastung im üblichen Rahmen – deine Form bleibt.','Produktiv':'Belastung passt und deine VO₂max steigt.','Unproduktiv':'Belastung ok, aber die VO₂max sinkt – evtl. zu wenig Erholung.','Überlastung':'Viel mehr Belastung als üblich – Verletzungsrisiko, Erholung einplanen.','Höchstform':'Gut erholt und in Form – ideal für Wettkämpfe.','Belastet':'Hohe Belastung, der Körper braucht Erholung.'};
+function tzRow(ts,today){
+ const col={'Produktiv':'#16a34a','Höchstform':'#16a34a','Erhaltend':'#2563eb','Erholung':'#0d9488','Unproduktiv':'#d97706','Leistungsabbau':'#d97706','Überlastung':'#dc2626','Belastet':'#dc2626'}[ts&&ts.t]||'#7c3aed';
+ let ac=0,ch=0;for(let i=0;i<28;i++){const v=loadOn(key(addDays(today,-i)));if(i<7)ac+=v;ch+=v;}const avgW=ch/4,r=avgW?ac/avgW:null;
+ const mx=2,pos=r==null?null:Math.min(r,mx)/mx*100;
+ const zones=[[0,.8,'#cbd5e1'],[.8,1.3,'#22c55e'],[1.3,1.5,'#f59e0b'],[1.5,2,'#ef4444']];
+ const gauge=r==null?'':`<div class="tzg"><div class="tzb">${zones.map(([a,b,c])=>`<i style="left:${a/mx*100}%;width:${(b-a)/mx*100}%;background:${c}"></i>`).join('')}<b style="left:${pos.toFixed(1)}%"></b></div><div class="tzl"><span>niedrig</span><span>optimal</span><span>hoch</span></div></div>
+<div class="tzk"><div><span>Last 7 Tage</span><b class="num">${Math.round(ac)}</b></div><div><span>Ø Woche</span><b class="num">${Math.round(avgW)}</b></div><div><span>Verhältnis</span><b class="num">${Math.round(r*100)} %</b></div></div>`;
+ return `<button class="tfrow tzrow tbtn" data-act="metric" data-m="load"><span class="tfl"><i style="background:${col}"></i><span><b>Trainingszustand</b><em>${ts?(ts.src==='Garmin'?'laut Garmin':'berechnet'):'zu wenig Daten'}</em></span></span><span class="tfv">${ts?`<span class="tzp" style="--c:${col}">${esc(ts.t)}</span>`:'<b>–</b>'}</span>${ts&&TZD[ts.t]?`<p class="tzd">${TZD[ts.t]}</p>`:''}${gauge}</button>`;
+}
 function tagesform(rd,today){
  const T=key(today),G=gday(T)||{},lv=id=>mLast(id),HS={BALANCED:'Ausgeglichen',UNBALANCED:'Unausgeglichen',LOW:'Niedrig',POOR:'Schlecht'},HC={BALANCED:'var(--good)',UNBALANCED:'var(--warn)',LOW:'var(--bad)',POOR:'var(--bad)'};
  const hrvG=(G.hrvStatus?G:gday(key(addDays(today,-1)))||{}),ts=trainStatus(),gR=G.trReady!=null?G.trReady:null;
@@ -650,7 +661,7 @@ function tagesform(rd,today){
  const row=(id,label,val,unit,sub,col,extra,sp)=>`<button class="tfrow tbtn" data-act="metric" data-m="${id}"><span class="tfl"><i style="background:${col}"></i><span><b>${label}</b><em>${sub||'&nbsp;'}</em>${extra||''}</span></span><span class="tfv">${val}${unit?`<small>${unit}</small>`:''}</span>${sp||''}</button>`;
  const delta=(d,u,inv)=>d==null||d===0?'':`<span class="tfd ${(d>0)!==!!inv?'up':'dn'}">${d>0?'▲':'▼'} ${num(Math.abs(d))}${u}</span>`;
  const rows=[
-  row('load','Trainingszustand',ts?`<b class="tftx" style="color:${TSC[ts.t]||'var(--ink)'}">${esc(ts.t)}</b>`:'<b>–</b>','',ts?(ts.src==='Garmin'?'laut Garmin':'berechnet aus Belastung und VO₂max'):'zu wenig Daten','#7c3aed','',sparkC(mSeries('load',14).map(p=>p.v),'#7c3aed',1)),
+  tzRow(ts,today),
   row('vo2','VO₂max',`<b class="num">${vV?num(Math.round(vV.v*10)/10):'–'}</b>`,'',vV?`${fmtDM(parseKey(vV.k))}${voD?' · 6 Wochen':''}`:'',('#ea580c'),voD?delta(voD,''):'',sparkC(mSeries('vo2',60).map(p=>p.v),'#ea580c')),
   row('steps','Schritte',`<b class="num">${vSt?thou(stT):'–'}</b>`,'',vSt&&vSt.k===T?`heute · Ziel ${thou(goal)}`:(vSt?fmtDM(parseKey(vSt.k)):''),'#0ea5e9',vSt&&vSt.k===T?`<span class="tfbar"><i style="width:${Math.min(100,stT/goal*100).toFixed(0)}%"></i></span>`:'',sparkC(mSeries('steps',14).map(p=>p.v),'#0ea5e9',1)),
   row('kcal','Kalorien',`<b class="num">${vK?thou(vK.v):'–'}</b>`,'kcal',G.akcal!=null?`${thou(G.akcal)} aktiv`:'','#e11d48','',sparkC(mSeries('kcal',14).map(p=>p.v),'#e11d48',1)),
