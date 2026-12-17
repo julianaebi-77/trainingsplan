@@ -27,19 +27,27 @@ let prev = null;
 const repo = process.env.GITHUB_REPOSITORY || '';
 const prevUrl = process.env.PREV_URL || (repo.includes('/') ? `https://${repo.split('/')[0]}.github.io/${repo.split('/')[1]}/daten/garmin.bin` : '');
 const AAD_DET = new TextEncoder().encode('tp|garmin-det|v1');
-async function loadEnc(url, aad) {
+const RAW = {};
+async function loadEnc(url, aad, slot) {
   const r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
   if (!r.ok) return null;
-  const o = await r.json();
+  const txt = await r.text(), o = JSON.parse(txt);
   const pt = await C.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(o.iv, 'base64'), additionalData: aad }, key, Buffer.from(o.ct, 'base64'));
-  return JSON.parse(new TextDecoder().decode(pt));
+  const res = JSON.parse(new TextDecoder().decode(pt));
+  if (slot && !RAW[slot]) RAW[slot] = txt;
+  return res;
 }
 let prevDet = null;
 if (prevUrl) {
-  try { let p = null; try { p = await loadEnc(prevUrl, AAD); } catch { } if (!p) p = await loadEnc(prevUrl.replace(/daten\/garmin\.bin$/, 'garmin.bin'), AAD); if (p && p.v === 2) prev = p; console.log('Vorheriger Stand:', prev ? 'geladen' : 'keiner'); }
+  try { let p = null; try { p = await loadEnc(prevUrl, AAD, 'main'); } catch { } if (!p) p = await loadEnc(prevUrl.replace(/daten\/garmin\.bin$/, 'garmin.bin'), AAD, 'main'); if (p && p.v === 2) prev = p; console.log('Vorheriger Stand:', prev ? 'geladen' : 'keiner'); }
   catch { console.log('Vorheriger Stand: nicht lesbar'); }
-  for (const u of [prevUrl.replace(/garmin\.bin$/, 'garmin-details.bin'), prevUrl.replace(/daten\/garmin\.bin$/, 'garmin-det.bin')]) { if (prevDet) break; try { const p = await loadEnc(u, AAD_DET); if (p && p.v === 1 && p.det) prevDet = p.det; } catch { } }
+  for (const u of [prevUrl.replace(/garmin\.bin$/, 'garmin-details.bin'), prevUrl.replace(/daten\/garmin\.bin$/, 'garmin-det.bin')]) { if (prevDet) break; try { const p = await loadEnc(u, AAD_DET, 'det'); if (p && p.v === 1 && p.det) prevDet = p.det; } catch { } }
 }
+/* Sicherheitsnetz: den bisherigen Stand sofort wieder ablegen. Bricht der Abruf unten ab
+   (z. B. Garmin antwortet nicht), bleibt so der letzte Stand auf der Webseite statt gar keiner. */
+mkdirSync(`${OUT}/daten`, { recursive: true });
+if (RAW.main) writeFileSync(`${OUT}/daten/garmin.bin`, RAW.main);
+if (RAW.det) writeFileSync(`${OUT}/daten/garmin-details.bin`, RAW.det);
 const out = { v: 2, ts: Date.now(), full: prev ? prev.full : '', days: prev ? prev.days : {}, acts: {} };
 /* alle 10 Minuten: kleiner Abruf (heute); höchstens 1× pro Stunde der grosse Abruf */
 const HEAVY = !prev || !prev.heavy || Date.now() - prev.heavy >= 55 * 60000 || process.env.TP_FULL === '1';
@@ -140,8 +148,9 @@ function absorbWeight(json){
 /* ---------- Zeitraum-Abfragen (1× pro Tag) ---------- */
 const firstDay = Object.keys(out.days).filter(d => out.days[d].steps != null || out.days[d].sleepS != null).sort()[0];
 const holes = !firstDay || firstDay > addD(FROM, 7);
-/* Selbstheilung: fehlen Tage vom Jahresanfang (z. B. nach einem abgebrochenen Lauf), beim grossen Abruf nachholen */
-const needFull = !prev || prev.full !== TODAY || (holes && HEAVY);
+/* Selbstheilung: fehlen Tage vom Jahresanfang (z. B. nach einem abgebrochenen Lauf), bei jedem Abruf sofort nachholen */
+const FORCE = process.env.TP_FULL === '1';
+const needFull = !prev || prev.full !== TODAY || holes || FORCE;
 const start = !prev || !prev.full || holes ? FROM : addD(TODAY, -40);
 if (needFull) {
   console.log('Zeitraum-Abfrage ab', start === FROM ? 'Jahresbeginn' : 'den letzten 40 Tagen');
@@ -191,12 +200,12 @@ function addAct(a) {
    Garmin liefert pro Seite evtl. weniger als verlangt – weiterblättern, bis eine Seite leer ist. */
 const oldestPrev = Object.values(out.acts).reduce((m, a) => { const d = String(a.startTimeLocal || '').slice(0, 10); return d && (!m || d < m) ? d : m; }, null);
 const gap = !oldestPrev || oldestPrev > addD(FROM, 14);
-/* Selbstheilung: reichen die Aktivitäten nicht bis Jahresanfang, beim grossen Abruf erneut zurückblättern */
-const deep = needFull || !prev || !prev.actsDeep || (gap && HEAVY);
+/* Selbstheilung: reichen die Aktivitäten nicht bis Jahresanfang, bei jedem Abruf sofort erneut zurückblättern */
+const deep = needFull || !prev || !prev.actsDeep || gap || FORCE;
 if (deep) console.log('Aktivitäten: zurückblättern bis Jahresanfang', gap ? '(Lücke ab ' + (oldestPrev || '–') + ')' : '');
 let pos = 0, oldestAct = null; const pg = [], seenRun = new Set();
 for (let p = 0; p < (deep ? 60 : 1); p++) {
-  const list = await get(`/activitylist-service/activities/search/activities?start=${pos}&limit=${HEAVY ? 100 : 20}`);
+  const list = await get(`/activitylist-service/activities/search/activities?start=${pos}&limit=${HEAVY || deep ? 100 : 20}`);
   if (!Array.isArray(list) || !list.length) break;
   const before = Object.keys(out.acts).length, fresh = list.filter(x => x && x.activityId != null && !seenRun.has(String(x.activityId)));
   list.forEach(x => { if (x && x.activityId != null) seenRun.add(String(x.activityId)); }); list.forEach(addAct); pos += list.length;
