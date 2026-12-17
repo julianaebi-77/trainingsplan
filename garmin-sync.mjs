@@ -211,12 +211,15 @@ function addAct(a) {
 /* Aktivitäten: 1× pro Tag bis Jahresbeginn zurückblättern, sonst nur die neusten.
    Garmin liefert pro Seite evtl. weniger als verlangt – weiterblättern, bis eine Seite leer ist. */
 const deep = needFull || !prev || !prev.actsDeep;
-let pos = 0, oldestAct = null;
+let pos = 0, oldestAct = null; const pg = [], seenRun = new Set();
 for (let p = 0; p < (deep ? 60 : 1); p++) {
   const list = await get(`/activitylist-service/activities/search/activities?start=${pos}&limit=${HEAVY ? 100 : 20}`);
   if (!Array.isArray(list) || !list.length) break;
-  list.forEach(addAct); pos += list.length;
+  const before = Object.keys(out.acts).length, fresh = list.filter(x => x && x.activityId != null && !seenRun.has(String(x.activityId)));
+  list.forEach(x => { if (x && x.activityId != null) seenRun.add(String(x.activityId)); }); list.forEach(addAct); pos += list.length;
   const oldest = String(list[list.length - 1].startTimeLocal || '').slice(0, 10);
+  pg.push({ s: pos - list.length, n: list.length, neu: Object.keys(out.acts).length - before, bis: oldest });
+  if (p > 0 && !fresh.length) break; // Garmin liefert immer dieselbe Seite
   if (oldest) oldestAct = oldest;
   if (oldest && oldest < FROM) break;
 }
@@ -225,7 +228,8 @@ if (deep && (!oldestAct || oldestAct > addD(FROM, 14))) {
   for (let s0 = FROM; s0 <= TODAY; s0 = addD(s0, 30)) {
     const e0 = addD(s0, 29) > TODAY ? TODAY : addD(s0, 29);
     const list = await get(`/activitylist-service/activities/search/activities?startDate=${s0}&endDate=${e0}&start=0&limit=200`);
-    if (Array.isArray(list)) list.forEach(addAct);
+    const before = Object.keys(out.acts).length; if (Array.isArray(list)) list.forEach(addAct);
+    pg.push({ von: s0, n: Array.isArray(list) ? list.length : -1, neu: Object.keys(out.acts).length - before });
   }
 }
 out.actsDeep = deep ? TODAY : (prev && prev.actsDeep) || '';
@@ -284,7 +288,7 @@ const vo2Run = acts.find(a => /run/i.test(a.type) && a.vO2MaxValue > 20);
 const lastVo2 = Object.keys(out.days).sort().reverse().map(d => out.days[d].vo2).find(Number.isFinite);
 const payload = {
   v: 2, ts: out.ts, full: out.full, heavy: out.heavy, actsDeep: out.actsDeep, days: out.days, acts, detIds: Object.keys(out.det),
-  diag: { ...(prev && prev.diag && !HEAVY ? { calls: prev.diag.calls } : {}), ...(HEAVY ? { calls: stat } : {}), last: HEAVY ? 'gross' : 'klein', oldestAct: acts.length ? acts[acts.length - 1].startTimeLocal.slice(0, 10) : null, firstDay: Object.keys(out.days).sort()[0] || null,
+  diag: { calls: { ...((prev && prev.diag && prev.diag.calls) || {}), ...stat }, pg: pg.length ? pg : (prev && prev.diag && prev.diag.pg) || [], last: HEAVY ? 'gross' : 'klein', oldestAct: acts.length ? acts[acts.length - 1].startTimeLocal.slice(0, 10) : null, firstDay: Object.keys(out.days).sort()[0] || null,
     types: Object.entries(acts.reduce((m, a) => { m[a.type] = (m[a.type] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]) },
   vo2: lastVo2 ?? (vo2Run ? vo2Run.vO2MaxValue : null),
   runs: acts.filter(a => /run/i.test(a.type) && a.distance > 300).slice(0, 40).map(a => ({ gid: a.id, day: a.startTimeLocal.slice(0, 10), km: Math.round(a.distance / 10) / 100, min: Math.round((a.duration || a.movingDuration || 0) / 6) / 10, hr: Math.round(a.averageHR || 0), name: a.activityName || '' }))
