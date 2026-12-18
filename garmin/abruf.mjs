@@ -1,7 +1,7 @@
 // Holt deine Garmin-Daten über die Garmin Personal API, verschlüsselt sie mit TP_DATA_KEY (AES-256-GCM)
 // und schreibt <ordner>/garmin.bin. Der Verlauf wird fortgeschrieben: Die vorherige garmin.bin wird von der
-// eigenen Webseite geladen, entschlüsselt und ergänzt. Einmal pro Tag werden die letzten Wochen (beim ersten
-// Mal alles seit 1.1.2026) über Zeitraum-Abfragen neu geholt, sonst nur die letzten 3 Tage.
+// eigenen Webseite geladen, entschlüsselt und ergänzt. Jeder Abruf holt zuerst die Werte für «Heute»
+// (Body Battery, Schritte, Kalorien, neuste Aktivitäten, Schlaf/HRV bis vorhanden); die Statistik folgt danach.
 // Das Protokoll ist öffentlich sichtbar: Es werden nur Statuscodes und Anzahlen ausgegeben, nie Werte.
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { webcrypto as C } from 'node:crypto';
@@ -145,41 +145,20 @@ function absorbWeight(json){
     for(const v of Object.values(n))if(v&&typeof v==='object')walk(v,d,depth+1);};
   walk(json,null);
 }
-/* ---------- Zeitraum-Abfragen (1× pro Tag) ---------- */
-const firstDay = Object.keys(out.days).filter(d => out.days[d].steps != null || out.days[d].sleepS != null).sort()[0];
-const holes = !firstDay || firstDay > addD(FROM, 7);
-/* Selbstheilung: fehlen Tage vom Jahresanfang (z. B. nach einem abgebrochenen Lauf), bei jedem Abruf sofort nachholen */
-const FORCE = process.env.TP_FULL === '1';
-const needFull = !prev || prev.full !== TODAY || holes || FORCE;
-const start = !prev || !prev.full || holes ? FROM : addD(TODAY, -40);
-if (needFull) {
-  console.log('Zeitraum-Abfrage ab', start === FROM ? 'Jahresbeginn' : 'den letzten 40 Tagen');
-  for (let s = start; s <= TODAY; s = addD(s, 30)) {
-    const e = addD(s, 29) > TODAY ? TODAY : addD(s, 29);
-    absorb(await first(`/usersummary-service/v2/dailysummaries?startDate=${s}&endDate=${e}`, `/usersummary-service/v2/dailysummaries/${s}/${e}`));
-    absorb(await get(`/usersummary-service/stats/steps/daily/${s}/${e}`));
-    absorb(await get(`/usersummary-service/stats/stress/daily/${s}/${e}`));
-    absorb(await get(`/sleep-service/sleep/dailySleepSummariesByDate?startDate=${s}&endDate=${e}`));
-    absorb(await get(`/hrv-service/hrv/daily/${s}/${e}`));
-    absorb(await get(`/wellness-service/wellness/bodyBattery/reports/daily?startDate=${s}&endDate=${e}`));
-    absorb(await get(`/metrics-service/metrics/maxmet/daily/${s}/${e}`));
-    absorbWeight(await get(`/weight-service/weight/range/${s}/${e}`));
-  }
-  out.full = TODAY;
-}
+/* ================= Reihenfolge nach Wichtigkeit =================
+   1. Live-Werte, bei jedem Abruf (alle 10 min): Body Battery, Schritte, Kalorien, Stress, Ruhepuls
+   2. Neuste Aktivitäten (für Trainingszustand, Bereitschaft nach dem Training, neue Läufe)
+   3. Morgenwerte Schlaf und HRV: bei jedem Abruf, bis sie für heute da sind – danach nur noch stündlich
+   4. VO₂max und Gewicht: stündlich (je ein Aufruf) und sofort nach einer neuen Aktivität
+   5. Alles für die Statistik (Jahresverlauf, Karten, FIT-Dateien): stündlich, mit Zeitlimit,
+      damit ein langer Abruf die Live-Werte nie verzögert */
+const T0 = Date.now(), late = () => Date.now() - T0 > 4 * 60000;
+out.upd = { ...((prev && prev.upd) || {}) };
 
-/* ---------- letzte 3 Tage einzeln (beim kleinen Abruf nur heute) ---------- */
-for (let i = 0; i < (HEAVY ? 3 : 1); i++) {
-  const d = addD(TODAY, -i);
-  absorb(await get(`/sleep-service/sleep/dailySleep?date=${d}`), d);
-  absorb(await get(`/hrv-service/hrv/${d}`), d);
-  absorb(await first(`/usersummary-service/usersummary/daily?calendarDate=${d}`, `/usersummary-service/usersummary/daily?date=${d}`), d);
-}
-if (HEAVY) {
-absorbWeight(await get(`/weight-service/weight/range/${addD(TODAY, -14)}/${TODAY}`));
-/* Nicht mehr abgefragt (liefert die Personal API nicht, immer 404): Trainingsbereitschaft, Trainingszustand,
-   SpO2, Atmung, Trinkmenge, Fitnessalter, Ausdauer-/Hill-Score, Rennprognose, Laktatschwelle */
-}
+/* ---------- 1. Live-Werte ---------- */
+const sumToday = await first(`/usersummary-service/usersummary/daily?calendarDate=${TODAY}`, `/usersummary-service/usersummary/daily?date=${TODAY}`);
+if (sumToday) { absorb(sumToday, TODAY); out.upd.live = Date.now(); }
+if (!(out.days[TODAY] || {}).bbWake || HEAVY) absorb(await get(`/wellness-service/wellness/bodyBattery/reports/daily?startDate=${TODAY}&endDate=${TODAY}`));
 
 /* ---------- Aktivitäten ---------- */
 const ACT_KEEP = ['activityName', 'startTimeLocal', 'duration', 'movingDuration', 'elapsedDuration', 'distance', 'averageHR', 'maxHR', 'calories', 'elevationGain',
@@ -196,15 +175,41 @@ function addAct(a) {
   for (const k of Object.keys(a)) if (/^(fastestSplit_\d+|hrTimeInZone_\d|powerTimeInZone_\d)$/.test(k) && Number.isFinite(Number(a[k]))) o[k] = Math.round(Number(a[k]) * 10) / 10;
   out.acts[o.id] = o;
 }
-/* Aktivitäten: 1× pro Tag bis Jahresbeginn zurückblättern, sonst nur die neusten.
-   Garmin liefert pro Seite evtl. weniger als verlangt – weiterblättern, bis eine Seite leer ist. */
+/* Merker für die Statistik-Abfragen weiter unten */
+const firstDay = Object.keys(out.days).filter(d => out.days[d].steps != null || out.days[d].sleepS != null).sort()[0];
+const holes = !firstDay || firstDay > addD(FROM, 7);
+/* Selbstheilung: fehlen Tage vom Jahresanfang (z. B. nach einem abgebrochenen Lauf), bei jedem Abruf sofort nachholen */
+const FORCE = process.env.TP_FULL === '1';
+const needFull = !prev || prev.full !== TODAY || holes || FORCE;
+const start = !prev || !prev.full || holes ? FROM : addD(TODAY, -40);
+/* ---------- 2. neuste Aktivitäten ---------- */
+const actsBefore = new Set(Object.keys(out.acts));
+const quick = await get(`/activitylist-service/activities/search/activities?start=0&limit=20`);
+if (Array.isArray(quick)) { quick.forEach(addAct); out.upd.acts = Date.now(); }
+const newToday = Object.values(out.acts).some(a => !actsBefore.has(a.id) && String(a.startTimeLocal || '').slice(0, 10) === TODAY);
+if (newToday) console.log('Neue Aktivität heute – VO₂max wird nachgeladen');
+
+/* ---------- 3. Morgenwerte Schlaf und HRV ---------- */
+const TD = out.days[TODAY] || {};
+if (HEAVY || TD.sleepS == null || TD.sleepScore == null || TD.hrv == null) {
+  absorb(await get(`/sleep-service/sleep/dailySleep?date=${TODAY}`), TODAY);
+  absorb(await get(`/hrv-service/hrv/${TODAY}`), TODAY);
+  out.upd.morning = Date.now();
+}
+
+/* ---------- 4. VO₂max und Gewicht ---------- */
+if (HEAVY || newToday) { absorb(await get(`/metrics-service/metrics/maxmet/daily/${addD(TODAY, -7)}/${TODAY}`)); out.upd.vo2 = Date.now(); }
+if (HEAVY) { absorbWeight(await get(`/weight-service/weight/range/${addD(TODAY, -14)}/${TODAY}`)); out.upd.weight = Date.now(); }
+
+/* ---------- 5. Statistik: alle Aktivitäten seit Jahresbeginn (1× pro Tag bzw. bei Lücken) ---------- */
 const oldestPrev = Object.values(out.acts).reduce((m, a) => { const d = String(a.startTimeLocal || '').slice(0, 10); return d && (!m || d < m) ? d : m; }, null);
 const gap = !oldestPrev || oldestPrev > addD(FROM, 14);
 /* Selbstheilung: reichen die Aktivitäten nicht bis Jahresanfang, bei jedem Abruf sofort erneut zurückblättern */
 const deep = needFull || !prev || !prev.actsDeep || gap || FORCE;
 if (deep) console.log('Aktivitäten: zurückblättern bis Jahresanfang', gap ? '(Lücke ab ' + (oldestPrev || '–') + ')' : '');
 let pos = 0, oldestAct = null; const pg = [], seenRun = new Set();
-for (let p = 0; p < (deep ? 60 : 1); p++) {
+if (!(deep || HEAVY) && Array.isArray(quick)) pg.push({ s: 0, n: quick.length, neu: quick.filter(x => x && !actsBefore.has(String(x.activityId))).length });
+for (let p = 0; p < (deep ? 60 : (HEAVY ? 1 : 0)); p++) {
   const list = await get(`/activitylist-service/activities/search/activities?start=${pos}&limit=${HEAVY || deep ? 100 : 20}`);
   if (!Array.isArray(list) || !list.length) break;
   const before = Object.keys(out.acts).length, fresh = list.filter(x => x && x.activityId != null && !seenRun.has(String(x.activityId)));
@@ -225,6 +230,34 @@ if (deep && (!oldestAct || oldestAct > addD(FROM, 14))) {
   }
 }
 out.actsDeep = deep ? TODAY : (prev && prev.actsDeep) || '';
+/* ---------- 5. Statistik: Zeitraum-Abfragen (1× pro Tag) und die zwei Vortage ---------- */
+if (needFull) {
+  console.log('Zeitraum-Abfrage ab', start === FROM ? 'Jahresbeginn' : 'den letzten 40 Tagen');
+  let done = true;
+  for (let s = start; s <= TODAY; s = addD(s, 30)) {
+    if (late()) { done = false; console.log('Zeitlimit – Rest beim nächsten grossen Abruf'); break; }
+    const e = addD(s, 29) > TODAY ? TODAY : addD(s, 29);
+    absorb(await first(`/usersummary-service/v2/dailysummaries?startDate=${s}&endDate=${e}`, `/usersummary-service/v2/dailysummaries/${s}/${e}`));
+    absorb(await get(`/usersummary-service/stats/steps/daily/${s}/${e}`));
+    absorb(await get(`/usersummary-service/stats/stress/daily/${s}/${e}`));
+    absorb(await get(`/sleep-service/sleep/dailySleepSummariesByDate?startDate=${s}&endDate=${e}`));
+    absorb(await get(`/hrv-service/hrv/daily/${s}/${e}`));
+    absorb(await get(`/wellness-service/wellness/bodyBattery/reports/daily?startDate=${s}&endDate=${e}`));
+    absorb(await get(`/metrics-service/metrics/maxmet/daily/${s}/${e}`));
+    absorbWeight(await get(`/weight-service/weight/range/${s}/${e}`));
+  }
+  if (done) out.full = TODAY;
+}
+
+if (HEAVY) for (let i = 1; i <= 2; i++) {
+  const d = addD(TODAY, -i);
+  absorb(await get(`/sleep-service/sleep/dailySleep?date=${d}`), d);
+  absorb(await get(`/hrv-service/hrv/${d}`), d);
+  absorb(await first(`/usersummary-service/usersummary/daily?calendarDate=${d}`, `/usersummary-service/usersummary/daily?date=${d}`), d);
+}
+/* Nicht mehr abgefragt (liefert die Personal API nicht, immer 404): Trainingsbereitschaft, Trainingszustand,
+   SpO2, Atmung, Trinkmenge, Fitnessalter, Ausdauer-/Hill-Score, Rennprognose, Laktatschwelle */
+
 
 /* ---------- FIT-Datei lesen (ohne Zusatzpakete) ----------
    Garmin liefert über die Personal API pro Aktivität die Original-FIT-Datei als ZIP.
@@ -340,6 +373,7 @@ if (HEAVY) {
   let n = 0;
   for (const a of runs) {
     const o = out.det[a.id];
+    if (late()) { console.log('Zeitlimit erreicht – restliche Karten beim nächsten grossen Abruf'); break; }
     if (n >= 15 || (o && (o.v || 1) >= 2 && (o.pl || (o.tries || 1) >= 3 || o.day === TODAY))) continue;
     n++; try { const nd = await details(a); nd.tries = (o ? (o.tries || 1) : 0) + 1; nd.day = TODAY; out.det[a.id] = nd; } catch { }
   }
@@ -360,7 +394,7 @@ const acts = Object.values(out.acts).sort((a, b) => (a.startTimeLocal < b.startT
 const vo2Run = acts.find(a => /run/i.test(a.type) && a.vO2MaxValue > 20);
 const lastVo2 = Object.keys(out.days).sort().reverse().map(d => out.days[d].vo2).find(Number.isFinite);
 const payload = {
-  v: 2, ts: out.ts, full: out.full, heavy: out.heavy, actsDeep: out.actsDeep, days: out.days, acts, detIds: Object.keys(out.det), detMap: Object.keys(out.det).filter(k => out.det[k].pl),
+  v: 2, ts: out.ts, upd: out.upd, full: out.full, heavy: out.heavy, actsDeep: out.actsDeep, days: out.days, acts, detIds: Object.keys(out.det), detMap: Object.keys(out.det).filter(k => out.det[k].pl),
   diag: { calls: HEAVY ? stat : { ...((prev && prev.diag && prev.diag.calls) || {}), ...stat }, pg: pg.length ? pg : (prev && prev.diag && prev.diag.pg) || [], last: HEAVY ? 'gross' : 'klein', oldestAct: acts.length ? acts[acts.length - 1].startTimeLocal.slice(0, 10) : null, firstDay: Object.keys(out.days).sort()[0] || null,
     types: Object.entries(acts.reduce((m, a) => { m[a.type] = (m[a.type] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]) },
   vo2: lastVo2 ?? (vo2Run ? vo2Run.vO2MaxValue : null),

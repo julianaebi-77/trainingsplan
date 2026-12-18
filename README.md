@@ -38,6 +38,18 @@ Beide sind mit AES-256-GCM verschlüsselt. Den Schlüssel hat nur deine App.
 5. **Actions → Garmin und Webseite → Run workflow**.
 
 Danach holt GitHub alle 10 Minuten (5–23 Uhr) neue Daten, einmal pro Stunde ausführlich, inklusive FIT-Dateien für Karte und Verlauf.
+
+Reihenfolge nach Wichtigkeit (jeder Abruf zuerst):
+
+| Wann | Was |
+|---|---|
+| jeder Abruf (alle 10 min) | Body Battery, Schritte, Kalorien, Stress, Ruhepuls, neuste Aktivitäten |
+| jeder Abruf, bis für heute vorhanden | Schlaf und HRV (danach stündlich zur Kontrolle) |
+| stündlich und nach jeder neuen Aktivität | VO₂max |
+| stündlich | Gewicht, Vortage, FIT-Dateien für Karten (mit 4-Minuten-Zeitlimit) |
+| 1× pro Tag | Jahresverlauf für die Statistik |
+
+Die Trainingsbereitschaft gibt die Personal API nicht heraus. Die App rechnet sie aus Body Battery beim Aufwachen, Schlaf, HRV und Ruhepuls und zieht heute nach jedem Training Trainingslast ÷ 6 ab (höchstens 35).
 GitHub kann geplante Läufe verspäten oder auslassen, vor allem zur vollen Stunde.
 Den Stand siehst du in der App unter **Einstellungen → Garmin → Datenstand von Garmin**.
 

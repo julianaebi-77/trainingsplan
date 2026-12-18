@@ -330,14 +330,17 @@ function baseline(field,dk){
  for(let i=1;i<=7;i++){const e=state.readiness[key(addDays(d,-i))];if(e&&e[field]>0)vals.push(e[field]);}
  return vals.length>=3?vals.reduce((a,b)=>a+b,0)/vals.length:null;
 }
+function loadDay(dk){let A=[];try{A=GD&&Array.isArray(GD.acts)?GD.acts:[];}catch(e){}return A.filter(a=>String(a.startTimeLocal||'').slice(0,10)===dk).reduce((t,a)=>t+(Number(a.activityTrainingLoad)>0?Number(a.activityTrainingLoad):0),0);}
 function readiness(e,dk){
  if(!e)return null;
  const sS=sleepScore(e.sleep),hb=baseline('hrv',dk),rb=baseline('rhr',dk);
  const sH=e.hrv>0&&hb?Math.min(Math.max(50+250*(e.hrv-hb)/hb,0),100):null;
  const pen=e.rhr>0&&rb?Math.max(0,e.rhr-rb-3)*4:0;
- const R=Math.max(0,Math.min(100,(sH!=null?0.45*e.bb+0.30*sS+0.25*sH:0.6*e.bb+0.4*sS)-pen));
+ const R0=Math.max(0,Math.min(100,(sH!=null?0.45*e.bb+0.30*sS+0.25*sH:0.6*e.bb+0.4*sS)-pen));
+ /* heute: Training seit dem Aufwachen senkt die Bereitschaft wie auf der Uhr, Abzug = min(35, Trainingslast ÷ 6) */
+ const tl=dk===key(new Date())?loadDay(dk):0,tr=Math.min(35,tl/6),R=Math.max(0,R0-tr);
  const lv=(R<35||e.sleep<4.5)?'rot':(R<60?'gelb':(R>=80?'top':'gruen'));
- return {R,lv,sS,sH,hb,rb,pen};
+ return {R,R0,tr,tl,lv,sS,sH,hb,rb,pen};
 }
 const LEVEL={rot:{t:'Rot',d:'Erholung zuerst',c:'var(--bad)'},gelb:{t:'Gelb',d:'etwas zurücknehmen',c:'var(--warn)'},gruen:{t:'Grün',d:'wie geplant',c:'var(--good)'},top:{t:'Top',d:'voll erholt',c:'var(--top)'}};
 const half=v=>Math.round(v*2)/2;
@@ -626,6 +629,17 @@ function recoBox(planned,dc){
 /* Zeitpunkt des letzten Garmin-Abrufs (GitHub) und wie alt er ist */
 function gAge(){const t=GD&&GD.ts||state.settings.gLast;if(!t)return '';const m=Math.round((Date.now()-t)/60000),hh=new Date(t).toTimeString().slice(0,5);
  return `Garmin ${hh}${m<1?' · gerade eben':(m<60?` · vor ${m} min`:(m<1440?` · vor ${Math.floor(m/60)} h`:''))}`;}
+/* Sprechblase über dem angetippten Balken/Punkt; mit dem Finger darüberfahren wechselt den Tag */
+function chartPick(el){const svg=el.closest('svg'),w=el.closest('.cwrap');if(!svg||!w)return;const d=el.dataset;
+ svg.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));if(d.i!=null)svg.querySelectorAll(`.cbar[data-i="${d.i}"]`).forEach(x=>x.classList.add('on'));
+ const m=svg.querySelector('.cmk');if(m&&d.cx){m.setAttribute('cx',d.cx);m.setAttribute('cy',d.cy);m.style.display='';}
+ const parts=String(d.l||'').split('|'),hd=w.querySelector('.achh .cread');if(hd){hd.textContent=parts.join(': ');}
+ let tip=w.querySelector('.ctip');if(!tip){tip=document.createElement('div');tip.className='ctip';w.appendChild(tip);}
+ tip.innerHTML=parts.length>1?`<span>${esc(parts[0])}</span><b>${esc(parts[1])}</b>`:`<b>${esc(parts[0])}</b>`;
+ const vb=svg.viewBox.baseVal,rs=svg.getBoundingClientRect(),rw=w.getBoundingClientRect(),x=rs.left-rw.left+(+d.cx)/vb.width*rs.width,y=rs.top-rw.top+(+d.cy)/vb.height*rs.height;
+ tip.style.left=Math.max(4,Math.min(rw.width-tip.offsetWidth-4,x-tip.offsetWidth/2))+'px';tip.style.top=Math.max(0,y-tip.offsetHeight-12)+'px';tip.style.setProperty('--ax',(x-parseFloat(tip.style.left))+'px');tip.classList.add('show');}
+document.addEventListener('pointermove',e=>{if(!(e.buttons||e.pointerType==='touch'))return;const svg=e.target.closest&&e.target.closest('.cwrap svg.chart');if(!svg)return;const hits=[...svg.querySelectorAll('.hit')];if(!hits.length)return;
+ let best=null,bd=1e9;for(const h of hits){const r=h.getBoundingClientRect(),dx=Math.abs(r.left+r.width/2-e.clientX);if(dx<bd){bd=dx;best=h;}}if(best)chartPick(best);},{passive:true});
 /* Tagesform: Bereitschaft gross, drei Ringe (Body Battery, Schlaf, HRV), darunter Zeilen mit Verlauf */
 const sparkC=(vals,col,bar)=>{const p=vals.map((v,i)=>({v,i})).filter(x=>x.v!=null&&x.v>0);if(p.length<2)return '<span class="tfs none">noch kein Verlauf</span>';
  const lo=bar?0:Math.min(...p.map(x=>x.v)),hi=Math.max(...p.map(x=>x.v)),r=(hi-lo)||1,n=vals.length,X=i=>((i+.5)/n*300),Y=v=>(44-(v-lo)/r*38);
@@ -645,15 +659,35 @@ function tzRow(ts,today){
 <div class="tzk"><div><span>Last 7 Tage</span><b class="num">${Math.round(ac)}</b></div><div><span>Ø Woche</span><b class="num">${Math.round(avgW)}</b></div><div><span>Verhältnis</span><b class="num">${Math.round(r*100)} %</b></div></div>`;
  return `<button class="tfrow tzrow tbtn" data-act="metric" data-m="load"><span class="tfl"><i style="background:${col}"></i><span><b>Trainingszustand</b><em>${ts?(ts.src==='Garmin'?'laut Garmin':'berechnet'):'zu wenig Daten'}</em></span></span><span class="tfv">${ts?`<span class="tzp" style="--c:${col}">${esc(ts.t)}</span>`:'<b>–</b>'}</span>${ts&&TZD[ts.t]?`<p class="tzd">${TZD[ts.t]}</p>`:''}${gauge}</button>`;
 }
+/* Bereiche und Farben wie auf der Garmin-Uhr (Trainingsbereitschaft, Schlaf, Body Battery, Stress, VO₂max Männer 20–29) */
+const GZ={
+ ready:{min:0,max:100,z:[[0,25,'#ef4444','Schlecht','Erhole dich'],[25,50,'#f59e0b','Niedrig','Nimm es ruhig'],[50,75,'#4ade80','Mässig','Höre auf deinen Körper'],[75,95,'#38bdf8','Hoch','Bereit fürs Training'],[95,100,'#c084fc','Optimal','Bereit für Höchstleistung']]},
+ sleepScore:{min:0,max:100,z:[[0,60,'#ef4444','Schlecht'],[60,80,'#f59e0b','Mittelmässig'],[80,90,'#38bdf8','Gut'],[90,100,'#3b82f6','Ausgezeichnet']]},
+ bb:{min:0,max:100,z:[[0,26,'#ef4444','Sehr niedrig'],[26,51,'#f59e0b','Niedrig'],[51,76,'#38bdf8','Mittel'],[76,100,'#3b82f6','Hoch']]},
+ stress:{min:0,max:100,z:[[0,26,'#3b82f6','Ruhe'],[26,51,'#fbbf24','Gering'],[51,76,'#f59e0b','Mittel'],[76,100,'#ea580c','Hoch']]},
+ vo2:{min:35,max:62,z:[[35,41.7,'#ef4444','Schlecht'],[41.7,45.4,'#f59e0b','Mässig'],[45.4,51.1,'#4ade80','Gut'],[51.1,55.4,'#38bdf8','Ausgezeichnet'],[55.4,62,'#c084fc','Überragend']]}};
+const zoneOf=(id,v)=>{const g=GZ[id];if(!g||v==null)return null;const z=g.z.find(x=>v<x[1])||g.z[g.z.length-1];return {c:z[2],t:z[3],h:z[4]};};
+/* Bogen wie auf der Uhr: 270°, farbige Bereiche, Strich beim Wert */
+function zArc(id,v,size,center){const g=GZ[id],S=size||120,cx=S/2,cy=S/2,r=S*.4,sw=S*.085,a0=135,span=270,pol=a=>{const t=a*Math.PI/180;return [cx+r*Math.cos(t),cy+r*Math.sin(t)];};
+ const ang=x=>a0+span*(Math.min(g.max,Math.max(g.min,x))-g.min)/(g.max-g.min),cur=zoneOf(id,v);
+ const seg=g.z.map(([a,b,c])=>{const s0=ang(a)+1.6,s1=ang(b)-1.6,[x0,y0]=pol(s0),[x1,y1]=pol(s1);return `<path d="M${x0.toFixed(1)},${y0.toFixed(1)}A${r},${r} 0 ${s1-s0>180?1:0} 1 ${x1.toFixed(1)},${y1.toFixed(1)}" stroke="${c}" stroke-width="${sw.toFixed(1)}" fill="none" stroke-linecap="round" opacity="${v==null||(cur&&cur.c===c)?1:.32}"/>`;}).join('');
+ let mk='';if(v!=null){const t=ang(v)*Math.PI/180,ri=r-sw*.95,ro=r+sw*.95;mk=`<line x1="${(cx+ri*Math.cos(t)).toFixed(1)}" y1="${(cy+ri*Math.sin(t)).toFixed(1)}" x2="${(cx+ro*Math.cos(t)).toFixed(1)}" y2="${(cy+ro*Math.sin(t)).toFixed(1)}" stroke="var(--card)" stroke-width="${(sw*.75).toFixed(1)}" stroke-linecap="round"/><line x1="${(cx+ri*Math.cos(t)).toFixed(1)}" y1="${(cy+ri*Math.sin(t)).toFixed(1)}" x2="${(cx+ro*Math.cos(t)).toFixed(1)}" y2="${(cy+ro*Math.sin(t)).toFixed(1)}" stroke="var(--ink)" stroke-width="${(sw*.32).toFixed(1)}" stroke-linecap="round"/>`;}
+ return `<svg class="zarc" viewBox="0 0 ${S} ${S}" aria-hidden="true">${seg}${mk}${center||''}</svg>`;}
+/* waagrechte Skala wie auf der Uhr (VO₂max, HRV) */
+function zBar(zones,min,max,v){const pos=x=>((Math.min(max,Math.max(min,x))-min)/(max-min)*100).toFixed(1);
+ return `<span class="zbar">${zones.map(([a,b,c])=>`<i style="left:${pos(a)}%;width:calc(${(pos(b)-pos(a)).toFixed(1)}% - 3px);background:${c}"></i>`).join('')}${v!=null?`<b style="left:${pos(v)}%"></b>`:''}</span>`;}
 function tagesform(rd,today){
  const T=key(today),G=gday(T)||{},lv=id=>mLast(id),HS={BALANCED:'Ausgeglichen',UNBALANCED:'Unausgeglichen',LOW:'Niedrig',POOR:'Schlecht'},HC={BALANCED:'var(--good)',UNBALANCED:'var(--warn)',LOW:'var(--bad)',POOR:'var(--bad)'};
  const hrvG=(G.hrvStatus?G:gday(key(addDays(today,-1)))||{}),ts=trainStatus(),gR=G.trReady!=null?G.trReady:null;
  const vB=lv('bb'),vS=lv('sleepScore'),vSl=lv('sleep'),vH=lv('hrv'),vV=lv('vo2'),vSt=lv('steps'),vK=lv('kcal'),vW=lv('weight');
- const hero=`<button class="tfh tbtn" data-act="metric" data-m="ready">${ring(rd)}<div><div class="tft">Trainingsbereitschaft</div>${gR!=null?`<p class="mut sm">Garmin: ${Math.round(gR)}</p>`:''}<span class="lnk sm">Verlauf ›</span></div></button>`;
- const bbF=vB?vB.v/100:0,bbC=!vB?'var(--fill)':(vB.v>=60?'#2563eb':(vB.v>=30?'#60a5fa':'#f97316'));
- const slF=vS?vS.v/100:(vSl?Math.min(vSl.v/8,1):0),slC=!vS&&!vSl?'var(--fill)':((vS?vS.v:vSl.v*11)>=80?'#7c3aed':((vS?vS.v:vSl.v*11)>=60?'#a78bfa':'#f97316'));
- let hrvF=0;if(vH){const lo=hrvG.hrvBalLow,hi=hrvG.hrvBalUp;hrvF=lo&&hi?(vH.v-(lo-12))/((hi+12)-(lo-12)):vH.v/((hrvG.hrvWeek||vH.v)*1.3);}
- const rings=`<div class="tfrings">${tfRing('bb','Body Battery',vB?Math.round(vB.v):'–',G.bbNow!=null&&G.bbWake!=null?`morgens ${Math.round(G.bbWake)}`:(G.bbHigh!=null?`max ${Math.round(G.bbHigh)}`:''),bbF,bbC)}${tfRing('sleepScore','Schlaf',vS?Math.round(vS.v):(vSl?hrs(vSl.v):'–'),vS&&G.sleepS?fmtH(G.sleepS)+' h':(vS?'Score':''),slF,slC)}${tfRing('hrv','HRV',vH?Math.round(vH.v):'–',hrvG.hrvStatus?(HS[hrvG.hrvStatus]||esc(hrvG.hrvStatus)):(vH?'ms':''),hrvF,hrvG.hrvStatus?HC[hrvG.hrvStatus]||'#0d9488':'#0d9488')}</div>`;
+ const R=rd?Math.round(rd.R):null,zr=zoneOf('ready',R);
+ const hero=`<button class="tfh2 tbtn" data-act="metric" data-m="ready"><span class="tft2">Trainingsbereitschaft</span>${zArc('ready',R,200,`<text x="100" y="104" text-anchor="middle" class="zn">${R!=null?R:'–'}</text><text x="100" y="134" text-anchor="middle" class="zt" style="fill:${zr?zr.c:'var(--mut)'}">${zr?zr.t:'keine Werte'}</text>`)}<span class="tfhint">${zr?zr.h:'Schlaf und HRV von heute fehlen noch'}</span>${rd&&rd.tr>=1?`<span class="mut sm">morgens ${Math.round(rd.R0)} · nach Training −${Math.round(rd.tr)}</span>`:''}<span class="lnk sm">Verlauf ›</span></button>`;
+ const zb=vB?zoneOf('bb',vB.v):null,zs=vS?zoneOf('sleepScore',vS.v):null;
+ const lo=hrvG.hrvBalLow,hi=hrvG.hrvBalUp,hmin=lo&&hi?Math.max(5,lo-18):0,hmax=lo&&hi?hi+18:0,hz=lo&&hi?[[hmin,lo*.86,'#ef4444'],[lo*.86,lo,'#f59e0b'],[lo,hi,'#4ade80'],[hi,hmax,'#f59e0b']]:null;
+ const HSC={BALANCED:'#4ade80',UNBALANCED:'#f59e0b',LOW:'#ef4444',POOR:'#ef4444'},hw=hrvG.hrvWeek||null;
+ const tile=(id,label,arcId,v,mid,sub,z)=>`<button class="tfg2 tbtn" data-act="metric" data-m="${id}">${zArc(arcId,v,96,`<text x="48" y="56" text-anchor="middle" class="zn2">${mid}</text>`)}<span>${label}</span><em style="color:${z?z.c:'var(--mut)'}">${z?z.t:'&nbsp;'}</em><small>${sub||'&nbsp;'}</small></button>`;
+ const hrvTile=`<button class="tfg2 tbtn hrvt" data-act="metric" data-m="hrv"><b class="hrvn num">${vH?Math.round(vH.v):'–'}<small>ms</small></b>${hz?zBar(hz,hmin,hmax,hw||(vH&&vH.v)):''}<span>HRV</span><em style="color:${hrvG.hrvStatus?HSC[hrvG.hrvStatus]||'var(--mut)':'var(--mut)'}">${hrvG.hrvStatus?(HS[hrvG.hrvStatus]||esc(hrvG.hrvStatus)):'&nbsp;'}</em><small>${vH&&vH.k!==T?`noch nicht da · ${fmtDM(parseKey(vH.k))}`:(hw?`Ø 7 Tage ${Math.round(hw)} ms`:'&nbsp;')}</small></button>`;
+ const rings=`<div class="tfrings">${tile('bb','Body Battery','bb',vB?vB.v:null,vB?Math.round(vB.v):'–',G.bbNow!=null&&G.bbWake!=null?`morgens ${Math.round(G.bbWake)}`:'',zb)}${tile('sleepScore','Schlaf','sleepScore',vS?vS.v:null,vS?Math.round(vS.v):'–',vS&&vS.k!==T?`noch nicht da · ${fmtDM(parseKey(vS.k))}`:(G.sleepS?fmtH(G.sleepS)+' h':(vSl?hrs(vSl.v)+' h':'')),zs)}${hrvTile}</div>`;
  const TSC={'Produktiv':'var(--good)','Höchstform':'var(--good)','Erhaltend':'#2563eb','Erholung':'#0d9488','Unproduktiv':'var(--warn)','Leistungsabbau':'var(--warn)','Überlastung':'var(--bad)','Belastet':'var(--bad)'};
  const vo30=mSeries('vo2',45).find(p=>p.v!=null),voD=vV&&vo30?Math.round((vV.v-vo30.v)*10)/10:null;
  const w30=mSeries('weight',40).find(p=>p.v!=null),wD=vW&&w30&&w30.k!==vW.k?Math.round((vW.v-w30.v)*10)/10:null;
@@ -662,7 +696,7 @@ function tagesform(rd,today){
  const delta=(d,u,inv)=>d==null||d===0?'':`<span class="tfd ${(d>0)!==!!inv?'up':'dn'}">${d>0?'▲':'▼'} ${num(Math.abs(d))}${u}</span>`;
  const rows=[
   tzRow(ts,today),
-  row('vo2','VO₂max',`<b class="num">${vV?num(Math.round(vV.v*10)/10):'–'}</b>`,'',vV?`${fmtDM(parseKey(vV.k))}${voD?' · 6 Wochen':''}`:'',('#ea580c'),voD?delta(voD,''):'',sparkC(mSeries('vo2',60).map(p=>p.v),'#ea580c')),
+  row('vo2','VO₂max',`<b class="num">${vV?num(Math.round(vV.v*10)/10):'–'}</b>`,'',vV?`<span style="color:${zoneOf('vo2',vV.v).c};font-weight:700">${zoneOf('vo2',vV.v).t}</span>${voD?' · 6 Wochen ':''}`:'',(vV?zoneOf('vo2',vV.v).c:'#ea580c'),voD?delta(voD,''):'',vV?zBar(GZ.vo2.z,GZ.vo2.min,GZ.vo2.max,vV.v).replace('class="zbar"','class="zbar wide"'):''),
   row('steps','Schritte',`<b class="num">${vSt?thou(stT):'–'}</b>`,'',vSt&&vSt.k===T?`heute · Ziel ${thou(goal)}`:(vSt?fmtDM(parseKey(vSt.k)):''),'#0ea5e9',vSt&&vSt.k===T?`<span class="tfbar"><i style="width:${Math.min(100,stT/goal*100).toFixed(0)}%"></i></span>`:'',sparkC(mSeries('steps',14).map(p=>p.v),'#0ea5e9',1)),
   row('kcal','Kalorien',`<b class="num">${vK?thou(vK.v):'–'}</b>`,'kcal',G.akcal!=null?`${thou(G.akcal)} aktiv`:'','#e11d48','',sparkC(mSeries('kcal',14).map(p=>p.v),'#e11d48',1)),
   row('weight','Gewicht',`<b class="num">${vW?num(Math.round(vW.v*10)/10):'–'}</b>`,'kg',vW?fmtDM(parseKey(vW.k)):'','#475569',wD?delta(wD,' kg',true):'',sparkC(mSeries('weight',90).map(p=>p.v),'#475569'))
@@ -801,7 +835,7 @@ const fmtT=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60
 const thou=n=>Math.round(n).toLocaleString('de-CH');
 /* Werte pro Tag: zuerst Garmin-Verlauf, sonst Check-in */
 const METRICS={
- ready:{t:'Bereitschaft',u:'',c:'#16a34a',range:[0,100],get:k=>{const e=state.readiness[k];const r=e?readiness(e,k):null;return r?Math.round(r.R):null;},f:v=>Math.round(v),d:'0,45·Body Battery + 0,30·Schlaf + 0,25·HRV − Ruhepuls-Abzug'},
+ ready:{t:'Bereitschaft',u:'',c:'#16a34a',range:[0,100],get:k=>{const e=state.readiness[k];const r=e?readiness(e,k):null;return r?Math.round(r.R):null;},f:v=>Math.round(v),d:'Morgenwert: 0,45·Body Battery beim Aufwachen + 0,30·Schlaf + 0,25·HRV − Ruhepuls-Abzug. Heute zusätzlich: nach jedem Training − Trainingslast ÷ 6 (höchstens 35), wie die Uhr die Bereitschaft nach Belastung senkt. Frühere Tage zeigen den Morgenwert.'},
  bb:{t:'Body Battery',u:'',c:'#2563eb',range:[0,100],get:k=>{const g=gday(k);if(g&&k===key(new Date())&&g.bbNow!=null)return g.bbNow;if(g&&g.bb!=null)return g.bb;const e=state.readiness[k];return e&&e.bb>0?e.bb:null;},f:v=>Math.round(v),band:k=>{const g=gday(k);return g&&g.bbLow!=null&&g.bbHigh!=null?[g.bbLow,g.bbHigh]:null;},d:'Heute: aktueller Wert (so aktuell wie der letzte Garmin-Abruf). Frühere Tage: Wert beim Aufwachen. Band: Tiefst- und Höchstwert des Tages.'},
  sleep:{t:'Schlaf',u:'h',c:'#7c3aed',get:k=>{const g=gday(k);if(g&&g.sleepS)return g.sleepS/3600;const e=state.readiness[k];return e&&e.sleep>0?e.sleep:null;},f:v=>hrs(v),d:'Schlafdauer der Nacht vor diesem Tag.'},
  sleepScore:{t:'Schlaf-Score',u:'',c:'#7c3aed',range:[0,100],get:k=>{const g=gday(k);return g&&g.sleepScore!=null?g.sleepScore:null;},f:v=>Math.round(v)},
@@ -852,6 +886,7 @@ function chart(pts,o){
  const n=pts.length,X=i=>pl+(n===1?iw/2:i*iw/(n-1)),Y=v=>pt+ih-(v-lo)/(hi-lo)*ih,bw=Math.max(1.5,iw/n*0.62);
  const grid=o.mini?'':[0,0.5,1].map(f=>{const v=lo+(hi-lo)*(1-f),y=pt+ih*f;return `<line x1="${pl}" x2="${W-pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="cg"/><text x="${W-pr+4}" y="${(y+3.5).toFixed(1)}" class="cl">${o.fy?o.fy(v):Math.round(v)}</text>`;}).join('');
  let body='';
+ if(o.zones&&!o.mini){body+=o.zones.map(([a,b,c])=>{const y1=Y(Math.min(b,hi)),y0=Y(Math.max(a,lo));return y0<=y1?'':`<rect x="${pl}" y="${y1.toFixed(1)}" width="${iw}" height="${(y0-y1).toFixed(1)}" fill="${c}" opacity=".11"/>`;}).join('');}
  if(o.band){const seg=[];let cur=[];pts.forEach((p,i)=>{const b=o.band(p.k);if(b)cur.push([i,b]);else if(cur.length){seg.push(cur);cur=[];}});if(cur.length)seg.push(cur);
   body+=seg.map(s=>`<path d="M${s.map(([i,b])=>`${X(i).toFixed(1)},${Y(b[1]).toFixed(1)}`).join('L')}L${s.slice().reverse().map(([i,b])=>`${X(i).toFixed(1)},${Y(b[0]).toFixed(1)}`).join('L')}Z" fill="${col}" opacity=".13"/>`).join('');}
  if(o.bar){body+=pts.map((p,i)=>p.v==null?'':`<rect data-i="${i}" class="cbar" x="${(X(i)-bw/2).toFixed(1)}" y="${Y(p.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0,pt+ih-Y(p.v)).toFixed(1)}" rx="${Math.min(3,bw/2).toFixed(1)}" fill="${col}" opacity="${i===n-1?1:.78}"/>`).join('');
@@ -881,7 +916,7 @@ function metricSheet(id,r){
   if(nights.some(n=>n.g&&n.g.deepS!=null))extra=`<h4>Schlafphasen, letzte 7 Nächte</h4><div class="stages">${nights.map(n=>{const g=n.g||{},T=g.sleepS||0;const seg=[['deepS','#4338ca'],['lightS','#818cf8'],['remS','#c084fc'],['awakeS','#f9a8d4']].map(([f,c])=>g[f]?`<i style="height:${(g[f]/mx*100).toFixed(1)}%;background:${c}"></i>`:'').join('');return `<div class="slc"><div class="slb">${seg}</div><span>${WD[dayIdx(parseKey(n.k))]}</span><b class="num">${T?fmtH(T):'–'}</b></div>`;}).join('')}</div><div class="slegend"><span style="--c:#4338ca">Tief</span><span style="--c:#818cf8">Leicht</span><span style="--c:#c084fc">REM</span><span style="--c:#f9a8d4">Wach</span></div>`;}
  if(id==='hrv'){const g=gday(key(new Date()))||gday(key(addDays(new Date(),-1)));if(g&&g.hrvStatus)extra=`<p class="mpill">Status: <b>${esc({BALANCED:'Ausgeglichen',UNBALANCED:'Unausgeglichen',LOW:'Niedrig',POOR:'Schlecht'}[g.hrvStatus]||g.hrvStatus)}</b>${g.hrvWeek?` · 7-Tage-Ø ${Math.round(g.hrvWeek)} ms`:''}</p>`;}
  showModal(`<div class="mhead"><div><span class="mk" style="--c:${M.c}">${esc(M.t)}</span><div class="mbig num">${last?M.f(last.v):'–'}<small>${last&&M.u?M.u:''}</small></div><p class="mut sm">${last?(last.k===key(new Date())?'heute':fmtShort(parseKey(last.k))):'noch keine Werte'}</p></div><button class="lnk" data-act="closeModal">Schliessen</button></div>
-${(()=>{const wk=mRange>90,lab=p=>`${wk?'Woche ab '+fmtDM(parseKey(p.k))+' · Ø':fmtShort(parseKey(p.k))+':'} ${M.f(p.v)}${M.u?' '+M.u:''}`,lp=[...pts].reverse().find(p=>p.v!=null);return `<div class="cwrap"><p class="cread">${lp?esc(lab(lp)):'&nbsp;'}</p>`;})()}${chart(pts,{range:M.range,tap:true,lab:p=>`${mRange>90?'Woche ab '+fmtDM(parseKey(p.k))+' · Ø':fmtShort(parseKey(p.k))+':'} ${M.f(p.v)}${M.u?' '+M.u:''}`,c:M.c,bar:M.bar,band:mRange<=90?M.band:null,sparse:M.sparse,goal:id==='steps'?(gday(key(new Date()))||{}).stepGoal||10000:null,fy:M.bar&&vals.length&&Math.max(...vals)>=1000?(v=>Math.round(v/100)/10+'k'):(M.bar?null:M.f),label:M.t})}<p class="mut sm ctap">Balken oder Linie antippen für den Wert des Tages.</p></div>
+<div class="cwrap">${chart(pts,{zones:GZ[id]?GZ[id].z:null,range:M.range,tap:true,lab:p=>`${mRange>90?'Woche ab '+fmtDM(parseKey(p.k)):(p.k===key(new Date())?`Heute${GD&&GD.ts?' · Stand '+new Date(GD.ts).toTimeString().slice(0,5):''}`:fmtLong(parseKey(p.k)))}|${mRange>90?'Ø ':''}${M.f(p.v)} ${M.u||({steps:'Schritte',floors:'Stockwerke',bb:'',sleepScore:'Punkte',ready:'Punkte',stress:''}[id]??'')}`,c:M.c,bar:M.bar,band:mRange<=90?M.band:null,sparse:M.sparse,goal:id==='steps'?(gday(key(new Date()))||{}).stepGoal||10000:null,fy:M.bar&&vals.length&&Math.max(...vals)>=1000?(v=>Math.round(v/100)/10+'k'):(M.bar?null:M.f),label:M.t})}<p class="mut sm ctap">Tippen oder mit dem Finger über das Diagramm fahren.</p></div>
 <div class="mstats"><div><span>${M.sum?'Ø pro Tag':'Durchschnitt'}</span><b class="num">${avg!=null?M.f(avg):'–'}</b>${delta!=null&&Math.abs(delta)>=1?`<em class="${(delta>0)!==!!M.low?'up':'down'}">${delta>0?'+':''}${delta} % zur Vorperiode</em>`:''}</div>${tot!=null?`<div><span>Summe</span><b class="num">${M.f(tot)}</b></div>`:`<div><span>Tiefst</span><b class="num">${vals.length?M.f(Math.min(...vals)):'–'}</b></div><div><span>Höchst</span><b class="num">${vals.length?M.f(Math.max(...vals)):'–'}</b></div>`}</div>
 ${extra}${M.d?`<p class="mut sm">${esc(M.d)}</p>`:''}<div class="seg segbot" role="tablist">${RANGES.map(([d,l])=>`<button role="tab" aria-selected="${d===mRange}" data-act="mRange" data-r="${d}">${l}</button>`).join('')}</div>`);
  const mb=modal.querySelector('.mbox');if(mb)mb.classList.add('mwide');
@@ -1769,7 +1804,7 @@ const A={
  mapClose:()=>closeMapFull(),
  mapTiles:()=>{const on=!state.settings.mapTiles,go=()=>{state.settings.mapTiles=on;save();if(curAct)openAct(curAct);const mp=document.getElementById('mappanel');if(mp&&!mp.hidden)setTimeout(openMapFull,50);};
   if(on)confirmBox('Kartenhintergrund einblenden?','Die Kartenbilder kommen von OpenStreetMap. Dabei sieht OpenStreetMap, welchen Kartenausschnitt du anschaust (also wo du gelaufen bist), aber keine weiteren Daten. Ohne Kartenhintergrund verlässt nichts dein iPhone.','Einblenden',go);else go();},
- cpt:(d,el)=>{const svg=el.closest('svg');if(!svg)return;svg.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));if(d.i!=null)svg.querySelectorAll(`.cbar[data-i="${d.i}"]`).forEach(x=>x.classList.add('on'));const m=svg.querySelector('.cmk');if(m&&d.cx){m.setAttribute('cx',d.cx);m.setAttribute('cy',d.cy);m.style.display='';}const w=el.closest('.cwrap');const r=w&&w.querySelector('.cread');if(r)r.textContent=d.l;},
+ cpt:(d,el)=>chartPick(el),
  fcInfo:()=>{const f=marathonForecast();infoBox('Marathonprognose',`${hm(f.sec/60)} h – ${f.sub}.\n${f.src==='Garmin-Prognose'?'Das ist die Prognose aus Garmin Connect, sie berücksichtigt auch deinen aktuellen Trainingsumfang.':'Garmin gibt seine Rennprognose über die Schnittstelle nicht heraus. Deshalb rechnet die App mit der Riegel-Formel: Zeit × (42,195 ÷ Distanz) hoch 1,06–1,08. Das ist eher vorsichtig gerechnet. Der HM-Test am 27.2. macht die Prognose deutlich genauer.'}`);},
  mRange:d=>{const r=+d.r;if(mOpen&&[7,30,90,365].includes(r))metricSheet(mOpen,r);},
  statSeg:d=>{if(SEGS.some(x=>x[0]===d.s)){statSeg=d.s;render();window.scrollTo(0,0);}},
