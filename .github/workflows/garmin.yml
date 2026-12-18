@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '4-59/10 4-21 * * *'   # alle 10 Minuten (:04, :14 …), 5–23 Uhr Winterzeit
+    - cron: '7-59/10 4-21 * * *'   # alle 10 Minuten (:07, :17, :27 …)
   workflow_dispatch:
 
 permissions:
