@@ -655,9 +655,9 @@ function dayCheck(planned,today){
   else if(e.sleep>0)add('Schlaf',`${hrs(e.sleep)} h`,e.sleep>=7?1:(e.sleep>=6?0:-1));
   if(e.bb>0)add('Body Battery',`${Math.round(e.bb)} am Morgen`,e.bb>=70?1:(e.bb>=40?0:-1));
   const HSN={BALANCED:'ausgeglichen',UNBALANCED:'unausgeglichen',LOW:'niedrig',POOR:'schlecht'},HSQ={BALANCED:1,UNBALANCED:0,LOW:-1,POOR:-1};
-  if(e.hrv>0&&rd0.hb){const d=(e.hrv-rd0.hb)/rd0.hb*100;add('HRV',`${Math.round(e.hrv)} ms · ${d>=0?'+':'−'}${Math.abs(Math.round(d))} % zu Ø 7 T`,d>=-5?1:(d>=-12?0:-1));}
+  if(e.hrv>0&&rd0&&rd0.hb){const d=(e.hrv-rd0.hb)/rd0.hb*100;add('HRV',`${Math.round(e.hrv)} ms · ${d>=0?'+':'−'}${Math.abs(Math.round(d))} % zu Ø 7 T`,d>=-5?1:(d>=-12?0:-1));}
   else if(g.hrvStatus)add('HRV',`${g.hrv?Math.round(g.hrv)+' ms · ':''}${HSN[g.hrvStatus]||esc(g.hrvStatus.toLowerCase())}`,HSQ[g.hrvStatus]!=null?HSQ[g.hrvStatus]:0);
-  if(e.rhr>0&&rd0.rb){const d=e.rhr-rd0.rb;add('Ruhepuls',`${Math.round(e.rhr)} bpm · ${d>=0?'+':'−'}${Math.abs(Math.round(d))} zu Ø 7 T`,d<=2?1:(d<=5?0:-1));}
+  if(e.rhr>0&&rd0&&rd0.rb){const d=e.rhr-rd0.rb;add('Ruhepuls',`${Math.round(e.rhr)} bpm · ${d>=0?'+':'−'}${Math.abs(Math.round(d))} zu Ø 7 T`,d<=2?1:(d<=5?0:-1));}
  }
  let ac=0,ch=0;for(let i=1;i<=28;i++){const v=loadOn(key(addDays(today,-i)));if(i<=7)ac+=v;ch+=v;}
  const r=ch>0?ac/(ch/4):null,yl=loadOn(key(addDays(today,-1))),avg=ch/28;
@@ -761,7 +761,7 @@ function tagesform(rd,today){
  const hSt=hrvG.hrvStatus?{c:HSC[hrvG.hrvStatus]||'var(--mut)',t:HS[hrvG.hrvStatus]||esc(hrvG.hrvStatus)}:(hg&&hMain?zoneOf(hg,hMain):null);
  const hSub=vH&&vH.k!==T?old(vH.k):(hw&&vH?`letzte Nacht ${Math.round(vH.v)}`:(lo&&hi?`Basis ${Math.round(lo)}–${Math.round(hi)}`:''));
  const hrvTile=`<button class="tfg2 tbtn${vH&&vH.k!==T?' stale':''}" data-act="metric" data-m="hrv">${hg?zArc(hg,hMain,96,`<text x="48" y="54" text-anchor="middle" class="zn2">${hMain?Math.round(hMain):'–'}</text><text x="48" y="69" text-anchor="middle" class="zu">ms</text>`):`<b class="hrvn num">${hMain?Math.round(hMain):'–'}</b>`}<span>HRV</span><em style="color:${hSt?hSt.c:'var(--mut)'}">${hSt?hSt.t:'&nbsp;'}</em><small>${hSub||'&nbsp;'}</small></button>`;
- const rings=`<div class="tfrings">${tile('bb','Body Battery','bb',vB?vB.v:null,vB?Math.round(vB.v):'–',G.bbNow>0&&G.bbWake>0?`morgens ${Math.round(G.bbWake)}`:'',zb)}${tile('sleepScore','Schlaf','sleepScore',vS?vS.v:null,vS?Math.round(vS.v):'–',vS&&vS.k!==T?old(vS.k):(G.sleepS?fmtH(G.sleepS)+' h':(vSl?hrs(vSl.v)+' h':'')),zs,vS&&vS.k!==T)}${hrvTile}</div>`;
+ const rings=`<div class="tfrings">${tile('bb','Body Battery','bb',vB?vB.v:null,vB?Math.round(vB.v):'–',vB&&vB.k!==T?old(vB.k):(G.bbNow>0&&G.bbWake>0?`morgens ${Math.round(G.bbWake)}`:''),zb,vB&&vB.k!==T)}${tile('sleepScore','Schlaf','sleepScore',vS?vS.v:null,vS?Math.round(vS.v):'–',vS&&vS.k!==T?old(vS.k):(G.sleepS?fmtH(G.sleepS)+' h':(vSl?hrs(vSl.v)+' h':'')),zs,vS&&vS.k!==T)}${hrvTile}</div>`;
  const TSC={'Produktiv':'var(--good)','Höchstform':'var(--good)','Erhaltend':'#2563eb','Erholung':'#0d9488','Unproduktiv':'var(--warn)','Leistungsabbau':'var(--warn)','Überlastung':'var(--bad)','Belastet':'var(--bad)'};
  const vo30=mSeries('vo2',45).find(p=>p.v!=null),voD=vV&&vo30?Math.round((vV.v-vo30.v)*10)/10:null;
  const w30=mSeries('weight',40).find(p=>p.v!=null),wD=vW&&w30&&w30.k!==vW.k?Math.round((vW.v-w30.v)*10)/10:null;
@@ -1333,7 +1333,8 @@ function render(){
  document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
  const fn={heute:vToday,gym:vGym,laufen:vRun,statistik:vStats,mehr:vMore}[tab];
  const hs={};view.querySelectorAll('.segbar').forEach(el=>{hs[el.className]=el.scrollLeft;});
- view.innerHTML=banner()+fn();paintBodies(view);
+ let html;try{html=fn();}catch(err){console.error(err);html=`<section class="card"><h3>Diese Ansicht hat einen Fehler</h3><p class="mut sm">Bitte schick mir einen Screenshot: ${esc(String(err&&err.message||err))}</p></section>`;}
+ view.innerHTML=banner()+html;paintBodies(view);
  view.querySelectorAll('.segbar').forEach(el=>{if(hs[el.className]!=null)el.scrollLeft=hs[el.className];const sel=el.querySelector('[aria-selected=true]');if(sel){const l=sel.offsetLeft-el.offsetLeft,r=l+sel.offsetWidth;if(l<el.scrollLeft)el.scrollLeft=l-12;else if(r>el.scrollLeft+el.clientWidth)el.scrollLeft=r-el.clientWidth+12;}});
  if(tab==='statistik')drawProgress();
  backupCache='';
