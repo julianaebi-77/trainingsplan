@@ -367,15 +367,15 @@ async function details(a) {
   return d;
 }
 if (HEAVY) {
-  /* Läufe zuerst (40), dann Velo draussen (40), dann übrige Aktivitäten mit Strecke (25: Wandern, Kiten …) */
-  const byDate = (a, b) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1), wDist = Object.values(out.acts).filter(a => a.distance > 300);
+    const byDate = (a, b) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1), wDist = Object.values(out.acts).filter(a => a.distance > 300);
   const isBike = a => /cycl|bik|ride|gravel/i.test(a.type) && !/indoor|virtual/i.test(a.type);
-  const runs = wDist.filter(a => /run/i.test(a.type)).sort(byDate).slice(0, 40).concat(wDist.filter(isBike).sort(byDate).slice(0, 40), wDist.filter(a => !/run/i.test(a.type) && !isBike(a) && !/lap_swim|pool|indoor|virtual/i.test(a.type)).sort(byDate).slice(0, 25));
+  /* alle Aktivitäten mit GPS, neueste zuerst (max. 400) – jeder grosse Abruf holt bis zu 25 neue */
+  const runs = wDist.filter(a => !/lap_swim|pool|indoor|virtual|treadmill/i.test(a.type)).sort(byDate).slice(0, 400);
   let n = 0;
   for (const a of runs) {
     const o = out.det[a.id];
     if (late()) { console.log('Zeitlimit erreicht – restliche Karten beim nächsten grossen Abruf'); break; }
-    if (n >= 15 || (o && (o.v || 1) >= 2 && (o.pl || (o.tries || 1) >= 3 || o.day === TODAY))) continue;
+    if (n >= 25 || (o && (o.v || 1) >= 2 && (o.pl || (o.tries || 1) >= 3 || o.day === TODAY))) continue;
     n++; try { const nd = await details(a); nd.tries = (o ? (o.tries || 1) : 0) + 1; nd.day = TODAY; out.det[a.id] = nd; } catch { }
   }
   const keepIds = new Set(runs.map(a => a.id)); for (const id of Object.keys(out.det)) if (!keepIds.has(id)) delete out.det[id];

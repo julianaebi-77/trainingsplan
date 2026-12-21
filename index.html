@@ -38,22 +38,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* Aktivität in der Farbe der Sportart */
-.th .shead .lnk{color:var(--sc)}
-.th .asec{background:linear-gradient(180deg,color-mix(in srgb,var(--sc) 7%,var(--card)),var(--card) 70%)}
-.th .apin .asec h4{color:color-mix(in srgb,var(--sc) 85%,var(--ink));display:flex;align-items:center;gap:8px}
-.th .apin .asec h4::before{content:"";width:4px;height:18px;border-radius:2px;background:var(--sc)}
-.th .atiles>div,.th .ate>div{background:color-mix(in srgb,var(--sc) 11%,var(--card))}
-.th .atiles span,.th .ate span,.th .asub{color:color-mix(in srgb,var(--sc) 70%,var(--ink))}
-.th .ate em{color:color-mix(in srgb,var(--sc) 80%,var(--ink))}
-.th .ate i,.th .azones i{background:color-mix(in srgb,var(--sc) 10%,var(--fill))}
-.th .azones>div{grid-template-columns:118px minmax(0,1fr) 92px;gap:8px}
-.th .azones>div>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.th .atab tr.best td{color:var(--sc)}
-.th .pbar i{background:var(--sc)!important}
-.th .btn.line{color:var(--sc);border-color:color-mix(in srgb,var(--sc) 40%,transparent)}
-.th .ctip{background:var(--sc)}
-.th .anote{border-left:3px solid var(--sc)}
+/* Aktivität: Kartenhintergrund in der Farbe der Sportart */
+.th .asec{background:color-mix(in srgb,var(--sc) 16%,var(--card))}
+.th .atiles>div,.th .ate>div{background:color-mix(in srgb,var(--card) 62%,transparent)}
+.th .azones i,.th .ate i,.th .pbar{background:color-mix(in srgb,var(--card) 62%,transparent)}
 </style>
 </head>
 <body>
@@ -357,7 +345,7 @@ dl.pos dd{margin:2px 0 0}
 .exn{display:inline;background:none;border:0;padding:0;font-weight:700;font-size:15px;text-align:left;cursor:pointer;color:inherit}
 .notel{color:var(--gym);margin-top:2px}
 .mtop{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.mtop .lnk{padding:0 4px;min-height:36px}
+.mtop .lnk{padding:0 4px;min-height:36px;flex:none;white-space:nowrap}
 .how{margin:12px 0 0;padding-left:22px}
 .how li{margin:6px 0}
 .tip{background:color-mix(in srgb,var(--gym) 12%,var(--card));border-radius:12px;padding:10px 12px;font-size:15px}
