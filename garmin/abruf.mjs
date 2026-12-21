@@ -367,9 +367,10 @@ async function details(a) {
   return d;
 }
 if (HEAVY) {
-  /* Läufe zuerst, dann alle anderen Aktivitäten mit Strecke (Velo, Wandern, Kiten …) */
+  /* Läufe zuerst (40), dann Velo draussen (40), dann übrige Aktivitäten mit Strecke (25: Wandern, Kiten …) */
   const byDate = (a, b) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1), wDist = Object.values(out.acts).filter(a => a.distance > 300);
-  const runs = wDist.filter(a => /run/i.test(a.type)).sort(byDate).slice(0, 40).concat(wDist.filter(a => !/run/i.test(a.type) && !/lap_swim|pool/i.test(a.type)).sort(byDate).slice(0, 25));
+  const isBike = a => /cycl|bik|ride|gravel/i.test(a.type) && !/indoor|virtual/i.test(a.type);
+  const runs = wDist.filter(a => /run/i.test(a.type)).sort(byDate).slice(0, 40).concat(wDist.filter(isBike).sort(byDate).slice(0, 40), wDist.filter(a => !/run/i.test(a.type) && !isBike(a) && !/lap_swim|pool|indoor|virtual/i.test(a.type)).sort(byDate).slice(0, 25));
   let n = 0;
   for (const a of runs) {
     const o = out.det[a.id];

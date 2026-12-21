@@ -1060,8 +1060,9 @@ async function loadDet(){
 }
 const PCOL=['#2563eb','#0ea5e9','#22c55e','#f59e0b','#dc2626'];
 /* Strecke in Web-Mercator; optional mit Kartenhintergrund von OpenStreetMap (nur wenn eingeschaltet) */
+const SHADE=i=>['color-mix(in srgb,var(--sc,#0ea5e9) 30%,var(--card))','color-mix(in srgb,var(--sc,#0ea5e9) 50%,var(--card))','color-mix(in srgb,var(--sc,#0ea5e9) 72%,var(--card))','var(--sc,#0ea5e9)','color-mix(in srgb,var(--sc,#0ea5e9) 62%,#000)'][Math.max(0,Math.min(4,i))];
 function routeSvg(pl,s,o){
- o=o||{};const tiles=!!(state&&state.settings.mapTiles),W=o.W||340,H=o.H||(tiles?300:240),P=o.full?40:18,TD=o.full?1:0;
+ o=o||{};const PC=o.sc?[0,1,2,3,4].map(SHADE):PCOL;const tiles=!!(state&&state.settings.mapTiles),W=o.W||340,H=o.H||(tiles?300:240),P=o.full?40:18,TD=o.full?1:0;
  const mx=lon=>(lon+180)/360,my=lat=>{const r=lat*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2;};
  const xs0=pl.map(p=>mx(p[1])),ys0=pl.map(p=>my(p[0])),bx0=Math.min(...xs0),bx1=Math.max(...xs0),by0=Math.min(...ys0),by1=Math.max(...ys0);
  let z=17;while(z>2&&((bx1-bx0)*256*2**z>W-2*P||(by1-by0)*256*2**z>H-2*P))z--;
@@ -1073,10 +1074,10 @@ function routeSvg(pl,s,o){
  const all=pl.map((p,i)=>`${i?'L':'M'}${X(i)},${Y(i)}`).join('');
  let seg='';const sp=s&&s.sp?s.sp.filter(v=>v>0.5):[];
  if(sp.length>10){const q=[...sp].sort((a,b)=>a-b),qa=[.2,.4,.6,.8].map(f=>q[Math.floor(f*(q.length-1))]);const n=pl.length;
-  for(let i=1;i<n;i++){const v=s.sp[Math.round(i/(n-1)*(s.sp.length-1))]||0,c=v<=qa[0]?0:(v<=qa[1]?1:(v<=qa[2]?2:(v<=qa[3]?3:4)));seg+=`<line x1="${X(i-1)}" y1="${Y(i-1)}" x2="${X(i)}" y2="${Y(i)}" stroke="${PCOL[c]}"/>`;}}
+  for(let i=1;i<n;i++){const v=s.sp[Math.round(i/(n-1)*(s.sp.length-1))]||0,c=v<=qa[0]?0:(v<=qa[1]?1:(v<=qa[2]?2:(v<=qa[3]?3:4)));seg+=`<line x1="${X(i-1)}" y1="${Y(i-1)}" x2="${X(i)}" y2="${Y(i)}" stroke="${PC[c]}"/>`;}}
  const n=pl.length-1;
- return `<div class="amap${tiles?' osm':''}${o.full?' full':''}"><svg${o.full?' class="mzoom"':' data-act="mapFull"'} viewBox="0 0 ${W} ${H}" role="img" aria-label="Strecke aus GPS-Punkten"><defs><pattern id="ag" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="var(--line)" stroke-width=".6"/></pattern></defs>${bg}<path d="${all}" fill="none" stroke="${tiles?'#fff':'var(--card)'}" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" opacity=".95"/>${seg?`<g stroke-width="4.5" stroke-linecap="round">${seg}</g>`:`<path d="${all}" fill="none" stroke="var(--run)" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>`}<circle cx="${X(n)}" cy="${Y(n)}" r="6.5" fill="#dc2626" stroke="#fff" stroke-width="2.5"/><circle cx="${X(0)}" cy="${Y(0)}" r="6.5" fill="#16a34a" stroke="#fff" stroke-width="2.5"/>${tiles?`<text x="${W-6}" y="${H-6}" text-anchor="end" class="oattr">© OpenStreetMap</text>`:''}</svg>
-${o.full?'':`<div class="aleg">${seg?`<span>langsam</span>${PCOL.map(c=>`<i style="background:${c}"></i>`).join('')}<span>schnell</span>`:''}</div><div class="abtn"><button class="btn line" data-act="mapFull">Vollbild</button><button class="btn line" data-act="mapTiles">${tiles?'Karte aus':'Karte einblenden'}</button></div>`}</div>`;
+ return `<div class="amap${tiles?' osm':''}${o.full?' full':''}"><svg${o.full?' class="mzoom"':' data-act="mapFull"'} viewBox="0 0 ${W} ${H}" role="img" aria-label="Strecke aus GPS-Punkten"><defs><pattern id="ag" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="var(--line)" stroke-width=".6"/></pattern></defs>${bg}<path d="${all}" fill="none" stroke="${tiles?'#fff':'var(--card)'}" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" opacity=".95"/>${seg?`<g stroke-width="4.5" stroke-linecap="round">${seg}</g>`:`<path d="${all}" fill="none" stroke="${o.sc?'var(--sc)':'var(--run)'}" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>`}<circle cx="${X(n)}" cy="${Y(n)}" r="6.5" fill="#dc2626" stroke="#fff" stroke-width="2.5"/><circle cx="${X(0)}" cy="${Y(0)}" r="6.5" fill="#16a34a" stroke="#fff" stroke-width="2.5"/>${tiles?`<text x="${W-6}" y="${H-6}" text-anchor="end" class="oattr">© OpenStreetMap</text>`:''}</svg>
+${o.full?'':`<div class="aleg">${seg?`<span>langsam</span>${PC.map(c=>`<i style="background:${c}"></i>`).join('')}<span>schnell</span>`:''}</div><div class="abtn"><button class="btn line" data-act="mapFull">Vollbild</button><button class="btn line" data-act="mapTiles">${tiles?'Karte aus':'Karte einblenden'}</button></div>`}</div>`;
 }
 /* Verlauf über die Distanz, antippbar */
 function xyChart(xs,ys,o){
@@ -1098,14 +1099,15 @@ function kmSplits(s){
 /* Aktivität als Vollbild-Seite (scrollt auf dem iPhone zuverlässig, wie das Training) */
 function showPanel(html){let el=document.getElementById('apanel');if(!el){el=document.createElement('div');el.id='apanel';el.className='sheet apanel';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');document.body.appendChild(el);}
  el.innerHTML=`<header class="shead"><button class="lnk" data-act="closeAct">‹ Zurück</button><b>Aktivität</b><span></span></header><div class="apin">${html}</div>`;el.hidden=false;el.scrollTop=0;document.body.classList.add('lock');}
-function closePanel(){const el=document.getElementById('apanel');if(el){el.hidden=true;el.innerHTML='';}if(sheet.hidden)document.body.classList.remove('lock');}
+function closePanel(){const el=document.getElementById('apanel');if(el){el.hidden=true;el.innerHTML='';el.classList.remove('th');el.style.removeProperty('--sc');}if(sheet.hidden)document.body.classList.remove('lock');}
 let curAct=null;
 /* Karte im Vollbild: zwei Finger zoomen, ein Finger verschieben, Doppeltippen vergrössert */
 function openMapFull(){
  const a=GD&&GD.acts?GD.acts.find(x=>String(x.id)===String(curAct)):null,d=a&&DET?DET[String(a.id)]:null;if(!d||!d.pl)return;
  let el=document.getElementById('mappanel');if(!el){el=document.createElement('div');el.id='mappanel';el.className='sheet mappanel';document.body.appendChild(el);}
  const W=Math.round(Math.min(innerWidth,700)),H=Math.round(innerHeight-120);
- el.innerHTML=`<header class="shead"><button class="lnk" data-act="mapClose">‹ Zurück</button><b>${esc(a.activityName||'Karte')}</b><button class="lnk" data-act="mapTiles">${state.settings.mapTiles?'Karte aus':'Karte ein'}</button></header>${routeSvg(d.pl,d.s,{full:1,W,H})}<p class="mhint">Mit zwei Fingern zoomen · Doppeltippen vergrössert</p>`;
+ el.innerHTML=`<header class="shead"><button class="lnk" data-act="mapClose">‹ Zurück</button><b>${esc(a.activityName||'Karte')}</b><button class="lnk" data-act="mapTiles">${state.settings.mapTiles?'Karte aus':'Karte ein'}</button></header>${routeSvg(d.pl,d.s,{full:1,W,H,sc:1})}<p class="mhint">Mit zwei Fingern zoomen · Doppeltippen vergrössert</p>`;
+ el.style.setProperty('--sc',sportKey(a.type,a.activityName).c);el.classList.add('th');
  el.hidden=false;document.body.classList.add('lock');
  const svg=el.querySelector('svg.mzoom');if(!svg)return;const vb0=svg.viewBox.baseVal,base={x:0,y:0,w:vb0.width,h:vb0.height};let v={...base};
  const set=()=>{v.w=Math.min(base.w,Math.max(base.w/8,v.w));v.h=v.w*base.h/base.w;v.x=Math.min(base.w-v.w*.2,Math.max(-v.w*.8,v.x));v.y=Math.min(base.h-v.h*.2,Math.max(-v.h*.8,v.y));svg.setAttribute('viewBox',`${v.x} ${v.y} ${v.w} ${v.h}`);};
@@ -1137,32 +1139,34 @@ async function openAct(id){
  const gRoute=G([['Anstieg',v(a.elevationGain??S.elevationGain,x=>Math.round(x)+' m')],['Abstieg',v(a.elevationLoss??S.elevationLoss,x=>Math.round(x)+' m')],['Max. Tempo',v(a.maxSpeed??S.maxSpeed,x=>isSpd?num(Math.round(x*36)/10)+' km/h':mmss(Math.round(1000/x))+' /km')],['Bester km',v(a.fastestSplit_1000,x=>mmss(Math.round(x)))],['Temperatur',v(a.maxTemperature??S.averageTemperature,x=>Math.round(x)+' °C')]]);
  const TEL=x=>x<1?'kein Effekt':(x<2?'gering':(x<3?'erhaltend':(x<4?'verbessernd':(x<5?'stark verbessernd':'überlastend')))),TEC=x=>x<2?'#94a3b8':(x<3?'#3b82f6':(x<4?'#22c55e':(x<5?'#f59e0b':'#dc2626')));
  const te=[['Aerob',a.aerobicTrainingEffect??S.trainingEffect],['Anaerob',a.anaerobicTrainingEffect??S.anaerobicTrainingEffect]].filter(x=>x[1]!=null&&Number.isFinite(Number(x[1])));
- const teHtml=te.length?`<div class="ate">${te.map(([l,x])=>`<div><span>${l}</span><b class="num">${num(Math.round(x*10)/10)}</b><em>${TEL(x)}</em><i><b style="width:${Math.min(100,x/5*100).toFixed(0)}%;background:${TEC(x)}"></b></i></div>`).join('')}</div>`:'';
+ const teHtml=te.length?`<div class="ate">${te.map(([l,x])=>`<div><span>${l}</span><b class="num">${num(Math.round(x*10)/10)}</b><em>${TEL(x)}</em><i><b style="width:${Math.min(100,x/5*100).toFixed(0)}%;background:var(--sc)"></b></i></div>`).join('')}</div>`:'';
  const grid=arr=>arr.length?`<div class="atiles">${arr.map(([l,x])=>`<div><span>${l}</span><b class="num">${x}</b></div>`).join('')}</div>`:'';
  const sec=(t,html)=>html?`<section class="asec"><h4>${t}</h4>${html}</section>`:'';
- const ss=d&&d.s,sx=ss&&ss.d?ss.d:null;
+ const ss=d&&d.s,sx=ss&&ss.d?ss.d:null,SC=k.c;
  const charts=sx?[
-  ss.sp?xyChart(sx,ss.sp.map(x=>x>0.5?(isSpd?x*3.6:1000/x):null),isSpd?{t:'Tempo',c:'#0891b2',f:x=>num(Math.round(x*10)/10)+' km/h',clip:1}:{t:'Pace',c:'#0ea5e9',inv:1,clip:1,f:x=>mmss(Math.round(x))+' /km'}):'',
-  ss.hr?xyChart(sx,ss.hr.map(x=>x||null),{t:'Herzfrequenz',c:'#dc2626',f:x=>Math.round(x)+' bpm'}):'',
-  ss.el?xyChart(sx,ss.el,{t:'Höhe',c:'#16a34a',f:x=>Math.round(x)+' m'}):'',
-  ss.cd?xyChart(sx,ss.cd.map(x=>x||null),{t:'Kadenz',c:'#a855f7',clip:1,f:x=>Math.round(x)+' spm'}):'',
-  ss.pw?xyChart(sx,ss.pw.map(x=>x||null),{t:'Leistung',c:'#ca8a04',clip:1,f:x=>Math.round(x)+' W'}):''].join(''):'';
+  ss.sp?xyChart(sx,ss.sp.map(x=>x>0.5?(isSpd?x*3.6:1000/x):null),isSpd?{t:'Tempo',c:SC,f:x=>num(Math.round(x*10)/10)+' km/h',clip:1}:{t:'Pace',c:SC,inv:1,clip:1,f:x=>mmss(Math.round(x))+' /km'}):'',
+  ss.hr?xyChart(sx,ss.hr.map(x=>x||null),{t:'Herzfrequenz',c:SC,f:x=>Math.round(x)+' bpm'}):'',
+  ss.el?xyChart(sx,ss.el,{t:'Höhe',c:SC,f:x=>Math.round(x)+' m'}):'',
+  ss.cd?xyChart(sx,ss.cd.map(x=>x||null),{t:'Kadenz',c:SC,clip:1,f:x=>Math.round(x)+' spm'}):'',
+  ss.pw?xyChart(sx,ss.pw.map(x=>x||null),{t:'Leistung',c:SC,clip:1,f:x=>Math.round(x)+' W'}):''].join(''):'';
  let sp=run?kmSplits(ss):[];if(!sp.length&&d&&d.laps)sp=d.laps.filter(l=>l.d>50).map(l=>({d:l.d,t:l.t,hr:l.hr,up:l.up,dn:l.dn}));
  const full=sp.filter(x=>x.d>=900).map(x=>x.t/x.d),fast=full.length?Math.min(...full):0,slow=full.length?Math.max(...full):0,bw=x=>slow>fast?30+70*(slow-x)/(slow-fast):100;
- const spl=sp.length?`<h4>${run&&ss?'Kilometer':'Runden'}</h4><table class="atab"><thead><tr><th>${run&&ss?'km':'#'}</th><th>Pace</th><th></th><th>Puls</th><th>Höhe</th></tr></thead><tbody>${sp.map((x,i)=>`<tr${x.d>=900&&Math.abs(x.t/x.d-fast)<1e-9?' class="best"':''}><td>${i+1}${x.d<950?` <small>${num(Math.round(x.d/10)/100)} km</small>`:''}</td><td class="num">${mmss(Math.round(x.t/(x.d/1000)))}${x.d<950||Math.abs(x.d-1000)>30?` <small>${fmtT(x.t)}</small>`:''}</td><td><span class="pbar"><i style="width:${x.d>=900?bw(x.t/x.d).toFixed(0):30}%"></i></span></td><td class="num">${x.hr?Math.round(x.hr):'–'}</td><td class="num">${x.up!=null?`+${Math.round(x.up||0)}/−${Math.round(x.dn||0)}`:'–'}</td></tr>`).join('')}</tbody></table>`:'';
+ const spl=sp.length?`<h4>${run&&ss?'Kilometer':'Runden'}</h4><table class="atab"><thead><tr><th>${run&&ss?'km':'#'}</th><th>${isSpd?'Tempo':'Pace'}</th><th></th><th>Puls</th><th>Höhe</th></tr></thead><tbody>${sp.map((x,i)=>`<tr${x.d>=900&&Math.abs(x.t/x.d-fast)<1e-9?' class="best"':''}><td>${i+1}${x.d<950?` <small>${num(Math.round(x.d/10)/100)} km</small>`:''}</td><td class="num">${isSpd?num(Math.round(x.d/x.t*36)/10):mmss(Math.round(x.t/(x.d/1000)))}${x.d<950||Math.abs(x.d-1000)>30?` <small>${fmtT(x.t)}</small>`:''}</td><td><span class="pbar"><i style="width:${x.d>=900?bw(x.t/x.d).toFixed(0):30}%"></i></span></td><td class="num">${x.hr?Math.round(x.hr):'–'}</td><td class="num">${x.up!=null?`+${Math.round(x.up||0)}/−${Math.round(x.dn||0)}`:'–'}</td></tr>`).join('')}</tbody></table>`:'';
  const zs=d&&d.z&&d.z.length?d.z.map(z=>({n:z.n,s:z.s,lo:z.lo})).filter(z=>z.s>0||(z.n>=1&&z.n<=5)):[1,2,3,4,5].map(n=>({n,s:a['hrTimeInZone_'+n]||0})).filter(z=>z.s>0);
  const zt=zs.reduce((x,z)=>x+z.s,0),ZC=['#94a3b8','#3b82f6','#22c55e','#f59e0b','#dc2626'];
- const zon=zt?`<h4>Zeit in Pulszonen</h4><div class="azones">${zs.map(z=>`<div><span>${z.n===0?'unter Zone 1':'Zone '+z.n}${z.lo?` <small>ab ${Math.round(z.lo)}</small>`:''}</span><i><b style="width:${(z.s/zt*100).toFixed(1)}%;background:${z.n===0?'#cbd5e1':ZC[(z.n-1)%5]}"></b></i><em class="num">${fmtT(z.s)} · ${Math.round(z.s/zt*100)} %</em></div>`).join('')}</div>`:'';
- const note=run&&!has?`<p class="mut sm anote asec">Karte, Verlauf und Kilometer-Splits kommen mit dem nächsten grossen Garmin-Abruf (höchstens 12 Läufe pro Stunde).</p>`:(run&&has&&d&&!d.pl&&!ss?`<p class="mut sm anote asec">Für diesen Lauf hat Garmin noch keine Strecke herausgegeben. Der Abruf versucht es an den nächsten Tagen nochmals über andere Wege (auch GPX-Export).</p>`:'');
+ const zon=zt?`<h4>Zeit in Pulszonen</h4><div class="azones">${zs.map(z=>`<div><span>${z.n===0?'unter Zone 1':'Zone '+z.n}${z.lo?` <small>ab ${Math.round(z.lo)}</small>`:''}</span><i><b style="width:${(z.s/zt*100).toFixed(1)}%;background:${z.n===0?'var(--line)':SHADE(z.n-1)}"></b></i><em class="num">${fmtT(z.s)} · ${Math.round(z.s/zt*100)} %</em></div>`).join('')}</div>`:'';
+ const gps=dist>300&&!/lap_swim|pool|indoor|virtual|treadmill/i.test(a.type);
+ const note=gps&&!has?`<p class="mut sm anote asec">Karte, Verlauf und ${run?'Kilometer-Splits':'Runden'} kommen mit den nächsten grossen Garmin-Abrufen (stündlich, jeweils ein paar Aktivitäten).</p>`:(gps&&has&&d&&!d.pl&&!ss?`<p class="mut sm anote asec">Für diese Aktivität hat Garmin noch keine Strecke herausgegeben. Der Abruf versucht es an den nächsten Tagen nochmals über andere Wege (auch GPX-Export).</p>`:'');
 showPanel(`<section class="ahero" style="--c:${k.c}"><span class="ak">${esc(k.t)}${k.sub&&k.sub!==k.t?' · '+esc(k.sub):''}</span><h2>${esc(a.activityName||k.sub)}</h2><p>${isNaN(st)?'':`${fmtLong(st)} ${st.getFullYear()} · ${String(st.getHours()).padStart(2,'0')}:${String(st.getMinutes()).padStart(2,'0')} Uhr`}${a.locationName?' · '+esc(a.locationName):''}</p>
 <div class="ahs">${dist>50?`<div><span>Distanz</span><b class="num">${num(Math.round(dist/10)/100)}<small>km</small></b></div>`:''}<div><span>Zeit</span><b class="num">${fmtT(dur)}</b></div>${pace?`<div><span>${isSpd?'Ø Tempo':'Ø Pace'}</span><b class="num">${isSpd?num(Math.round(dist/dur*36)/10):mmss(Math.round(pace))}<small>${isSpd?'km/h':'/km'}</small></b></div>`:(a.averageHR?`<div><span>Ø Puls</span><b class="num">${Math.round(a.averageHR)}<small>bpm</small></b></div>`:'')}</div></section>
-${d&&d.pl?`<section class="asec amapc">${routeSvg(d.pl,ss)}</section>`:''}${note}
+${d&&d.pl?`<section class="asec amapc">${routeSvg(d.pl,ss,{sc:1})}</section>`:''}${note}
 ${sec('Herzfrequenz',grid(gHeart)+(zon?zon.replace('<h4>Zeit in Pulszonen</h4>','<p class="asub">Zeit in Pulszonen</p>'):''))}
 ${sec('Trainingseffekt',teHtml+grid(gTrain))}
 ${charts?`<section class="asec"><h4>Verlauf</h4>${charts}</section>`:''}
 ${sec(run?'Kilometer':'Runden',spl.replace(/<h4>[^<]*<\/h4>/,''))}
 ${sec(run?'Laufdynamik':'Leistung',grid(gDyn))}
 ${sec('Strecke und Tempo',grid(gRoute))}`);
+ const pe=document.getElementById('apanel');if(pe){pe.style.setProperty('--sc',k.c);pe.classList.add('th');}
 }
 
 /* ================= Ansicht: Statistik ================= */
