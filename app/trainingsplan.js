@@ -133,10 +133,10 @@ function anim(id,mode){
 }
 const it=(label,id,sets,rmin,rmax)=>({label,ex:id,sets,rmin,rmax});
 const TEMPLATES=[
- {id:'A',title:'Training A',focus:'Brust und Lat-Breite',optional:false,min:50,items:[it('1','schraegbank_lh',3,6,10),it('2','latzug_breit',3,8,12),it('3','rudermaschine',3,8,12),it('4a','kabel_kreuz',2,12,15),it('4b','seitheben_kabel',3,12,20),it('5a','bayesian',3,10,15),it('5b','trizeps_ueberkopf',3,10,15),it('6a','waden_sitzend',3,12,20),it('6b','tibialis',2,15,25)]},
+ {id:'A',title:'Training A',focus:'Brust und Lat-Breite',optional:false,min:50,items:[it('1','schraegbank_lh',3,6,10),it('2','latzug_breit',3,8,12),it('3','rudermaschine',3,8,12),it('4','kabel_kreuz',2,12,15),it('5','seitheben_kabel',3,12,20),it('6','bayesian',3,10,15),it('7','trizeps_ueberkopf',3,10,15),it('8','waden_sitzend',3,12,20),it('9','tibialis',2,15,25)]},
  /* Mittwoch: Beine für Läufer (schwer, wenig Sätze, 2–3 Wdh. Reserve) + Schultern und Bauch. Dienstag Intervalle, Donnerstag ruhiger Lauf, Samstag Long Run */
- {id:'B',title:'Training B',focus:'Beine, Waden und Stabilität',optional:false,min:60,items:[it('1','kniebeuge',3,6,8),it('2','beinpresse',2,8,12),it('3','wadenpresse',3,12,20),it('4a','beinbeuger',3,10,15),it('4b','beinstrecker',2,10,15),it('5a','adduktoren',2,12,20),it('5b','abduktoren',2,12,20),it('6a','rueckenstrecker',2,12,15),it('6b','bauchmaschine',3,10,15),it('7a','tibialis',2,15,25),it('7b','einbeinstand',2,30,45)]},
- {id:'C',title:'Training C',focus:'Brust und Rückendicke',optional:false,min:55,items:[it('1','bank_lh',3,6,10),it('2','klimmzug_unterst',3,6,10),it('3','kh_schraeg',2,8,12),it('4','tbar',3,8,12),it('5','seitenhebemaschine',3,12,20),it('6a','curl_schraeg',3,8,12),it('6b','trizeps_seil',3,10,15),it('7a','waden_stehend',3,10,15),it('7b','tibialis',2,15,25)]}];
+ {id:'B',title:'Training B',focus:'Beine, Waden und Stabilität',optional:false,min:60,items:[it('1','kniebeuge',3,6,8),it('2','beinpresse',2,8,12),it('3','wadenpresse',3,12,20),it('4','beinbeuger',3,10,15),it('5','beinstrecker',2,10,15),it('6','adduktoren',2,12,20),it('7','abduktoren',2,12,20),it('8','rueckenstrecker',2,12,15),it('9','bauchmaschine',3,10,15),it('10','tibialis',2,15,25),it('11','einbeinstand',2,30,45)]},
+ {id:'C',title:'Training C',focus:'Brust und Rückendicke',optional:false,min:55,items:[it('1','bank_lh',3,6,10),it('2','klimmzug_unterst',3,6,10),it('3','kh_schraeg',2,8,12),it('4','tbar',3,8,12),it('5','seitenhebemaschine',3,12,20),it('6','curl_schraeg',3,8,12),it('7','trizeps_seil',3,10,15),it('8','waden_stehend',3,10,15),it('9','tibialis',2,15,25)]}];
 ['schraegbrustpresse','brust_dips','scottcurl','trizeps_lh_liegen','hammercurl'].forEach(k=>{if(EX[k])EX[k].alt=true;});
 /* Beine in ruhigen Wochen zurücknehmen: Entlastung/Taper 1 Satz weniger, Rennwoche nur 1 lockerer Satz */
 const LEGM=['beine','gesaess'];
@@ -1391,7 +1391,7 @@ function drawLogger(){
 const elapsed=a=>{const now=Date.now();return Math.max(0,now-a.ts-(a.pauseMs||0)-(a.paused?now-a.paused:0));};
 const clock=ms=>{const t=Math.floor(ms/1000),h=Math.floor(t/3600);return h?`${h}:${pad(Math.floor(t/60)%60)}:${pad(t%60)}`:`${pad(Math.floor(t/60))}:${pad(t%60)}`;};
 const rowsOf=(a,item)=>a.rows.map((r,i)=>({r,i})).filter(o=>o.r.label===item.label);
-const restFor=item=>/a$/.test(item.label)?0:(EX[item.ex]&&EX[item.ex].compound?120:75);
+const restFor=item=>(EX[item.ex]&&EX[item.ex].compound?120:75);
 function loggerHead(left){
  const a=state.active;
  return `<header class="shead">${left}<button class="tpill num" data-act="pauseW" aria-label="${a.paused?'Training fortsetzen':'Training pausieren'}">${a.paused?I.play:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>'}<span id="tclock">${clock(elapsed(a))}</span></button><button class="lnk" data-act="saveW">Fertig</button></header><div class="tbar off" id="tbar"></div>`;
@@ -1416,7 +1416,7 @@ function drawExercise(){
  const a=state.active,ii=a.cur,item=a.items[ii],e=EX[item.ex],last=lastSets(item.ex),sg=suggest(item,last),note=state.exNotes[item.ex]||'',rest=restFor(item);
  const rs=rowsOf(a,item),nextIdx=(rs.find(o=>!o.r.done)||{}).i;
  const dots=a.items.map((x,j)=>{const xr=rowsOf(a,x),ok=xr.length&&xr.every(o=>o.r.done);return `<i class="${j===ii?'on':''} ${ok?'ok':''}"></i>`;}).join('');
- const partner=/[ab]$/.test(item.label)?a.items.find(x=>x!==item&&x.label.slice(0,-1)===item.label.slice(0,-1)):null;
+ const partner=null;
  const st=sheet.scrollTop,same=sheet.dataset.ex===String(ii);
  sheet.innerHTML=loggerHead(`<button class="lnk" data-act="toList">‹ Übersicht</button>`)+`<div class="sbody" id="expage"><div class="dots" aria-hidden="true">${dots}</div>
 <button class="herob" data-act="exInfo" data-ex="${item.ex}" aria-label="Anleitung: ${esc(e.name)}">${anim(item.ex,'big')}</button><div class="exhead"><div><h3><span class="lbl">${esc(item.label)}</span>${esc(e.name)}</h3><p class="mut sm">${I.timer.replace('class="i"','class="i s"')} ${rest?'Pause '+mmss(rest):'Ohne Pause weiter'}${partner?' · Supersatz mit '+esc(partner.label):''}</p>${dev(item.ex)?`<p class="devline">${devb(item.ex)} ${esc(devName(item.ex))}</p>`:''}</div></div>
@@ -1440,11 +1440,6 @@ function completeSet(i){
  r.done=true;
  const item=a.items.find(x=>x.label===r.label),rest=item?restFor(item):75;
  if(rest){a.restLen=rest;a.rest=Date.now()+rest*1000;a.beeped=false;}else a.rest=0;
- // Supersatz: a → b, nach b zurück zu a
- if(item&&/[ab]$/.test(item.label)){
-  const other=a.items.findIndex(x=>x!==item&&x.label.slice(0,-1)===item.label.slice(0,-1));
-  if(other>=0&&a.rows.some(x=>x.label===a.items[other].label&&!x.done)){a.cur=other;save();sheet.dataset.ex='';drawLogger();toast(`Supersatz: weiter mit ${EX[a.items[other].ex].name}`);return;}
- }
  save();drawLogger();
  const rs=rowsOf(a,item),nx=rs.find(o=>!o.r.done);
  if(nx){const el=$('#set-'+nx.i);if(el)el.scrollIntoView({behavior:'smooth',block:'center'});}
