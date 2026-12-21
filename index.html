@@ -2,7 +2,7 @@
 <html lang="de-CH">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="strict-origin">
 <meta name="format-detection" content="telephone=no">
@@ -554,13 +554,25 @@ div.rrow{cursor:default;opacity:.75}
 .tzl{display:grid;grid-template-columns:40% 25% 35%;font-size:11.5px;color:var(--mut);margin-top:5px}.tzl span:nth-child(2){text-align:center}.tzl span:nth-child(3){text-align:right}
 .tzk{grid-column:1/3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}.tzk>div{background:var(--card);border-radius:12px;padding:7px 9px;text-align:left}.tzk span{display:block;font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tzk b{font-size:17px;font-weight:800}
 
+/* Nachholtermin: gestrichelter Rand */
+.t-mk{outline:2px dashed currentColor;outline-offset:-4px}
+/* kein Zoomen per Doppeltipp */
+html,body{touch-action:manipulation}
+.loadmore{display:flex;width:100%;justify-content:center;align-items:center;gap:8px;margin-top:12px}.loadmore small{font-weight:500;opacity:.65}.moreall{text-align:center;margin-top:10px}
 /* Garmin-Anzeigen */
 .zarc{display:block;width:100%;height:auto}.zn{font-size:46px;font-weight:800;fill:var(--ink);letter-spacing:-.02em}.zt{font-size:17px;font-weight:750}.zn2{font-size:24px;font-weight:800;fill:var(--ink)}
 .tfh2{display:flex;flex-direction:column;align-items:center;background:none;padding:0;width:100%}
 .tfh2 .zarc{width:200px;margin:-4px 0 -26px}.tft2{font-size:16px;font-weight:700;color:var(--mut)}.tfhint{font-size:15px;font-weight:600;margin-top:4px}.tfh2 .lnk{padding:4px 0 0;min-height:0;font-size:14px}
 .tfg2{position:relative;background:var(--fill);border-radius:18px;padding:8px 6px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
 .tfg2 .zarc{width:86px;margin-bottom:-12px}.tfg2>span{font-size:13.5px;font-weight:650}.tfg2>em{font-style:normal;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.tfg2>small{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.hrvt{justify-content:flex-start}.hrvn{font-size:26px;font-weight:800;margin:16px 0 10px;letter-spacing:-.02em}.hrvn small{font-size:12px;color:var(--mut);margin-left:2px}.hrvt .zbar{width:84%;margin-bottom:14px}
+.hrvt{justify-content:flex-start;padding:10px 8px}.hrvn{font-size:28px;font-weight:800;margin:6px 0 0;letter-spacing:-.02em;line-height:1.1}.hrvn small{font-size:12px;color:var(--mut);margin-left:2px}
+.hrvcap{font-size:11px!important;font-weight:600!important;color:var(--mut)}
+.hbar{display:block;width:100%;margin:10px 0 0}.hseg{position:relative;display:block;height:10px}.hseg i{position:absolute;top:0;bottom:0;border-radius:5px}
+.hseg b{position:absolute;top:-6px;width:6px;height:22px;margin-left:-3px;border-radius:3px;background:var(--ink);box-shadow:0 0 0 2.5px var(--fill)}
+.hseg u{position:absolute;top:0;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--fill);box-shadow:inset 0 0 0 2.5px var(--ink)}
+.hticks{position:relative;display:block;height:15px;font-size:10.5px;color:var(--mut)}.hticks em{position:absolute;top:3px;transform:translateX(-50%);font-style:normal;font-variant-numeric:tabular-nums}
+.hrvt>em{font-size:12px;letter-spacing:-.01em;overflow:visible;text-overflow:clip}
+.hdot{display:inline-block;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--mut);margin-right:4px;vertical-align:0}
 .zbar{position:relative;display:block;height:8px;margin:6px 0}.zbar i{position:absolute;top:0;bottom:0;border-radius:4px}.zbar b{position:absolute;top:-5px;width:4px;height:18px;margin-left:-2px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--fill)}
 .tfrow .zbar.wide{grid-column:1/3;width:100%;margin:8px 0 4px}
 /* Sprechblase im Diagramm */
