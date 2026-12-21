@@ -560,6 +560,9 @@ div.rrow{cursor:default;opacity:.75}
 .t-mk{outline:2px dashed currentColor;outline-offset:-4px}
 /* kein Zoomen per Doppeltipp */
 html,body{touch-action:manipulation}
+/* iOS: kein Gummiband-Effekt am Seitenrand, Leiste unten bleibt beim schnellen Wischen fest */
+html,body{overscroll-behavior-y:none}
+.tabbar{transform:translateZ(0);-webkit-transform:translateZ(0);will-change:transform}
 .loadmore{display:flex;width:100%;justify-content:center;align-items:center;gap:8px;margin-top:12px}.loadmore small{font-weight:500;opacity:.65}.moreall{text-align:center;margin-top:10px}
 /* Garmin-Anzeigen */
 .zarc{display:block;width:100%;height:auto}.zn{font-size:46px;font-weight:800;fill:var(--ink);letter-spacing:-.02em}.zt{font-size:17px;font-weight:750}.zn2{font-size:24px;font-weight:800;fill:var(--ink)}

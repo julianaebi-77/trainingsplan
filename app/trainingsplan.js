@@ -1234,7 +1234,6 @@ function stRun(){
 const LISTN={};
 document.addEventListener('gesturestart',e=>{if(!(e.target.closest&&e.target.closest('.amap.full')))e.preventDefault();},{passive:false});
 document.addEventListener('dblclick',e=>{if(!(e.target.closest&&e.target.closest('.amap.full')))e.preventDefault();},{passive:false});
-let lastTouch=0;document.addEventListener('touchend',e=>{const n=Date.now();if(n-lastTouch<320&&!(e.target.closest&&e.target.closest('.amap.full'))&&!(e.target.closest&&e.target.closest('input,textarea,select')))e.preventDefault();lastTouch=n;},{passive:false});
 function moreBtn(k,shown,total){return shown<total?`<button class="btn line loadmore" data-act="more" data-k="${esc(k)}">Mehr laden <small>${shown} von ${total}</small></button>`:(total>10?`<p class="mut sm moreall">Alle ${total} angezeigt</p>`:'');}
 function stSport(id){
  const C=sportList().find(x=>x.id===id);if(!C)return '';
